@@ -365,7 +365,12 @@
     }
     const poolRows = groups.get(POOL) || [];
     const poolSessions = new Set(poolRows.map((r) => r.session_id)).size;
+    // Unsorted leads the list: it is the pool every new chapter waits in, so it stays in reach.
     return `
+      <button type="button" class="tp-pool" data-topic="${POOL}" aria-current="${selected === POOL}">
+        <span style="display:flex;align-items:center;gap:9px"><i class="tp-dot" style="background:#4b5563"></i><b>Unsorted</b><span class="tp-muted">${poolRows.length} ch.</span></span>
+        <span class="tp-count">${poolSessions}</span>
+      </button>
       ${v ? '<div class="tp-topics-head"><span>TOPIC</span><span>12 WEEKS</span><span style="text-align:right">SES.</span></div>' : '<div class="tp-family-name">TOPICS</div>'}
       ${families.map((family) => `
         <div class="tp-family">
@@ -380,10 +385,6 @@
               <span class="tp-count">${sessions}</span></button>`;
           }).join("")}
         </div>`).join("")}
-      <button type="button" class="tp-pool" data-topic="${POOL}" aria-current="${selected === POOL}">
-        <span style="display:flex;align-items:center;gap:9px"><i class="tp-dot" style="background:#4b5563"></i><b>Unsorted</b><span class="tp-muted">${poolRows.length} ch.</span></span>
-        <span class="tp-count">${poolSessions}</span>
-      </button>
       ${v ? "" : '<p class="tp-empty-note">No topics yet. <b>Manage topics</b> › Find topics proposes them from subjects you came back to in two or more sessions. Then Sort new places every new chapter.</p>'}`;
   }
 
