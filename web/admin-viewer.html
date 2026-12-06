@@ -1858,6 +1858,9 @@
     .settings-tabs { display: grid; align-content: start; gap: .25rem; padding: .9rem .75rem; border-right: 1px solid var(--stroke-soft); }
     .settings-tabs button { justify-content: space-between; min-height: 34px; padding: 0 10px; border-color: transparent; background: transparent; color: var(--text-2); }
     .settings-tabs button.is-active { color: var(--accent-ink); border-color: rgba(122,125,240,.32); background: var(--accent-soft); }
+    /* The tab column is narrow: a compact Exp. tag keeps label, tag and hint on one line. */
+    .settings-tabs button > span:first-child { white-space: nowrap; }
+    .settings-tabs .exp-tag { padding: 1px 5px; font-size: 9px; }
     .settings-tab-meta { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
     .settings-tab-hint { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--t-label); font-weight: 600; white-space: nowrap; }
     .settings-tab-hint:empty { display: none; }
@@ -2257,8 +2260,8 @@
     </a>
     <nav class="workspace-nav sb-nav" role="tablist" aria-label="Admin workspaces">
       <a class="sb-nav__tab" role="tab" href="/admin/sessions" aria-current="page" aria-selected="true" tabindex="0" data-label="SESSIONS">SESSIONS</a>
-      <a class="sb-nav__tab" role="tab" href="/admin/topics" aria-selected="false" tabindex="-1" data-label="TOPICS">TOPICS</a>
-      <a class="sb-nav__tab" role="tab" href="/admin/contexts" aria-selected="false" tabindex="-1" data-label="CONTEXTS">CONTEXTS</a>
+      <a class="sb-nav__tab" role="tab" href="/admin/topics" aria-selected="false" tabindex="-1" data-label="TOPICS">TOPICS<span class="exp-tag" title="Experimental: may still change">Exp.</span></a>
+      <a class="sb-nav__tab" role="tab" href="/admin/contexts" aria-selected="false" tabindex="-1" data-label="CONTEXTS">CONTEXTS<span class="exp-tag" title="Experimental: may still change">Exp.</span></a>
     </nav>
     <div class="workspace-actions">
       <button type="button" class="wa-btn" data-header-action="search" id="searchOpenButton" aria-haspopup="dialog" aria-controls="searchDialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>Search<kbd>⌘K</kbd></button>
@@ -2802,7 +2805,7 @@
         <button type="button" data-settings-tab="titles"><span>Titles</span><span class="settings-tab-meta"><span id="settingsHintTitles" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="strands"><span>Chapters</span><span class="settings-tab-meta"><span id="settingsHintStrands" class="settings-tab-hint"></span></span></button>
         <button type="button" data-settings-tab="topics"><span>Topics</span><span class="settings-tab-meta"><span id="settingsHintTopics" class="settings-tab-hint"></span></span></button>
-        <button type="button" data-settings-tab="summaries"><span>Summaries</span><span class="settings-tab-meta"><span id="settingsHintSummaries" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
+        <button type="button" data-settings-tab="summaries"><span>Summaries <span class="exp-tag" title="Experimental: may still change">Exp.</span></span><span class="settings-tab-meta"><span id="settingsHintSummaries" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="semantic"><span>Semantic</span><span class="settings-tab-meta"><span id="settingsHintSearch" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
       </nav>
       <div class="settings-body">
@@ -3236,7 +3239,7 @@
 
         <section data-settings-panel="summaries" class="settings-panel" hidden>
           <div class="settings-panel-head">
-            <h4>Summaries</h4>
+            <h4>Summaries <span class="exp-tag" title="Experimental: may still change">Exp.</span></h4>
             <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Summaries" aria-describedby="settingsHelpSummaries">?</button><span id="settingsHelpSummaries" class="context-help-box" role="tooltip">A session closes after the time below passes without a new exchange. Models can still read a closed session but cannot add to it; Reopen in the session lets them in again for the same time. Closing spends no tokens and keeps working while Runs models is off. Each close queues one summary, written by Codex from the whole transcript with the plan signed in under Codex. Summaries wait while Runs models is off; Regenerate in the session always works.</span></span>
           </div>
           <p class="settings-feature-note">Closed sessions open on their summary. Show conversation in the card puts it away.</p>

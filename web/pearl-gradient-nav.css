@@ -260,6 +260,31 @@
   --sb-nav-hover: #f2b3e1;
 }
 
+/* Experimental tag: marks a workspace or setting that may still change.
+   Shared by every page that loads this file (nav tabs and Settings). */
+.exp-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid rgba(251, 191, 36, .28);
+  border-radius: 999px;
+  background: rgba(251, 191, 36, .1);
+  color: #fbbf24;
+  font: 500 10px/1 "Geist Mono", ui-monospace, monospace;
+  letter-spacing: .06em;
+  text-transform: none;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* In a nav tab the tag hangs above the label's end, out of flow: the
+   gradient copy in ::after stays on the label and no tab moves. */
+.sb-nav__tab .exp-tag,
+.workspace-nav.sb-nav .sb-nav__tab .exp-tag {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+}
+
 /* Four workspaces need a tighter nav before the phone breakpoint. */
 @media (max-width: 1180px) {
   .sb-nav {
