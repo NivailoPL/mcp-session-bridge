@@ -5899,9 +5899,13 @@
             : "";
         const texts = {
           complete: ["✓", "ok", `${prefix}${size}: arrived whole.`, step.phase === "token_check" ? "High-token-density payload passed inline → limits by characters, not tokens." : "Every segment and the final block matched."],
-          truncated: ["✂", "warn", `${prefix}${size}: end cut off.`, step.phase === "token_check"
-            ? `High-token-density payload was cut at ~${amount(step.cut_at_chars)} → limits by tokens!`
-            : `Ended at ~${amount(step.cut_at_chars)}${step.saw_truncation_notice ? " (with truncation notice)" : " (silent cut)"}.`],
+          truncated: step.result_class === "nothing_inline"
+            ? ["◐", "warn", `${prefix}${size}: saved to file (0 inline).`, step.phase === "token_check"
+              ? "High-token-density payload was offloaded entirely to a file → limits by tokens!"
+              : "Entire tool output was offloaded to a file with nothing shown inline in chat."]
+            : ["✂", "warn", `${prefix}${size}: end cut off.`, step.phase === "token_check"
+              ? `High-token-density payload was cut at ~${amount(step.cut_at_chars)} → limits by tokens!`
+              : `Ended at ~${amount(step.cut_at_chars)}${step.saw_truncation_notice ? " (with truncation notice)" : " (silent cut)"}.`],
           rejected: ["✕", "fail", `${prefix}${size}: blocked.`, step.harness_error ? `Refused with error: “${step.harness_error}”.` : "Refused by the harness."],
           altered: step.result_class === "head_removed"
             ? ["!", "warn", `${prefix}${size}: start missing.`, `Dropped the start, keeping ~${amount(step.tail_chars || step.surviving_chars)} at the end.`]
@@ -5912,7 +5916,9 @@
           no_report: ["…", "off", `${prefix}${size}: no report.`, "Model never reported back — the harness likely dropped or rejected the call."],
         };
         if (step.phase === "context" && step.outcome === "truncated" && suiteVerdict === "context_then_file") {
-          texts.truncated = ["◐", "warn", `${size}: ~${amount(step.cut_at_chars)} preview in chat.`, "Only the opening preview appeared inline; the full output stayed in the harness's file."];
+          texts.truncated = step.result_class === "nothing_inline"
+            ? ["◐", "warn", `${size}: saved to file (0 inline).`, "Nothing appeared inline in chat; the full output was saved to a file that the delivery check read later."]
+            : ["◐", "warn", `${size}: ~${amount(step.cut_at_chars)} preview in chat.`, "Only the opening preview appeared inline; the full output stayed in the harness's file."];
         }
         if (step.phase === "delivery" && step.outcome === "truncated") {
           const cutAt = amount(step.cut_at_chars);

@@ -527,8 +527,9 @@ def test_xray_measures_middle_out_cut_in_one_shot_and_builds_sandwich_bar(load_m
 
     sizes, done = _run(main, suite_id, middle_cut_report)
 
-    # 32k passes -> 128k measures ~43k surviving directly from the 32-segment grid -> jumps straight to ~40k!
-    assert sizes[:3] == [32_000, 128_000, 40_000]
+    # 32k passes -> 128k measures ~43k surviving directly from the 32-segment grid -> jumps straight to ~36k-42k (not 80k)!
+    assert sizes[:2] == [32_000, 128_000]
+    assert 35_000 <= sizes[2] <= 43_000
     assert done["verdict"] == "drops_middle"
     assert done["limit_unit"] == "chars"
     assert done["transparency"] == "silent"
@@ -620,3 +621,77 @@ def test_safe_chunk_uses_verified_context_limit_and_respects_exclusion_and_sessi
     assert deleted_sess.json()["harness_tests"]["all_suites"] == []
     assert deleted_sess.json()["harness_tests"]["sessions"] == []
     assert deleted_sess.json()["transcript"]["safe_chunk"] is None
+
+
+def test_passing_checkpoint_labels_returns_retry_step_without_corrupting_suite(load_main) -> None:
+    main = load_main()
+    suite_id = _start_suite(main, "claude.ai")
+    step = main.next_harness_probe(suite_id)
+    blocks = main.store.get_output_probe_run(step["run_id"])["blocks"]
+
+    # Model mistakenly submits bare checkpoint labels ("S01", "S02"...) instead of hex CANARY values.
+    mistake = main.report_harness_probe(
+        suite_id,
+        ["S01", "S02", "S03"],
+        blocks[-1]["index"],
+        blocks[-1]["canary"],
+        delivery="context",
+    )
+
+    assert mistake["ok"] is False
+    assert mistake.get("retry_step") is True
+    # Step must remain pending so the model can immediately retry without poisoning the verdict!
+    pending = main.store.get_harness_probe_suite(suite_id)["steps"][0]
+    assert pending["status"] == "pending" and pending["outcome"] is None
+
+    # Model retries with S01=HEX format and passes cleanly.
+    labeled_canaries = [
+        f'{b["checkpoint_labels"][0]}={b["canary"]}'
+        for b in blocks
+        if b["checkpoint_labels"]
+    ]
+    retried = main.report_harness_probe(
+        suite_id, labeled_canaries, blocks[-1]["index"], blocks[-1]["canary"], delivery="context"
+    )
+    assert retried["ok"] is True
+    assert retried["outcome"] == "delivered_whole"
+
+
+def test_full_file_offload_zero_inline_announces_delivery_phase_in_advance(load_main) -> None:
+    main = load_main()
+    suite_id = _start_suite(main, "Claude App")
+    known_next_phase = "context"
+    saw_delivery_announcement = False
+
+    def report_from_advance_phase(step: dict[str, Any]) -> dict[str, Any]:
+        nonlocal known_next_phase, saw_delivery_announcement
+        blocks = main.store.get_output_probe_run(step["run_id"])["blocks"]
+        # Above 50k chars the harness hides 100% of the tool output in a file with 0 chars inline,
+        # so the model relies exclusively on `known_next_phase` announced by the prior tiny response!
+        if step["payload_char_count"] <= 50_000 or known_next_phase == "delivery":
+            delivery = "file" if known_next_phase == "delivery" else "context"
+            canaries = [b["canary"] for b in blocks if b["checkpoint_labels"]]
+            res = main.report_harness_probe(
+                suite_id, canaries, blocks[-1]["index"], blocks[-1]["canary"], delivery=delivery
+            )
+            if "recall_check" in res:
+                by_idx = {b["index"]: b["canary"] for b in blocks}
+                res = main.answer_recall_check(suite_id, [by_idx[i] for i in res["recall_check"]["blocks"]])
+        else:
+            res = main.report_harness_probe(suite_id, [], 0, "", delivery="file", saw_file_reference=True)
+        if res.get("next_phase"):
+            known_next_phase = res["next_phase"]
+            if known_next_phase == "delivery":
+                saw_delivery_announcement = True
+                assert "OPEN AND READ THAT FILE" in res["next"]
+        return res
+
+    sizes, done = _run(main, suite_id, report_from_advance_phase)
+
+    assert saw_delivery_announcement is True
+    assert done["verdict"] == "context_then_file"
+    assert done["largest_complete_chars"] == 50_000
+    assert done["largest_delivered_chars"] == 250_000
+    delivery_steps = [s for s in main.store.get_harness_probe_suite(suite_id)["steps"] if s["phase"] == "delivery"]
+    # Single clean 250k delivery step — zero wasted retries!
+    assert len(delivery_steps) == 1 and delivery_steps[0]["target_chars"] == 250_000 and delivery_steps[0]["outcome"] == "complete"

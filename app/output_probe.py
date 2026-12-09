@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 import secrets
 from collections.abc import Callable
 from typing import Any
@@ -183,6 +184,9 @@ def classify_probe_observation(
         result_class = "complete"
     elif unknown_canaries or not last_valid:
         result_class = "verification_failed"
+    elif not any_seen and last_complete_block_index == 0 and last_valid:
+        # Entire tool output was offloaded to a file or hidden with 0 inline chars visible.
+        result_class = "nothing_inline"
     elif not first_seen and any_seen:
         result_class = "head_removed"
     elif first_seen and not final_seen and is_contiguous_prefix:
@@ -232,6 +236,8 @@ def _measure_survival_anatomy(
     payload_end = int(blocks[-1]["offset"]) + int(blocks[-1]["char_count"])
     if result_class == "complete":
         return {"head_chars": payload_end, "tail_chars": 0, "surviving_chars": payload_end}
+    if result_class == "nothing_inline":
+        return {"head_chars": 0, "tail_chars": 0, "surviving_chars": 0}
     if result_class == "tail_truncated":
         cut = cut_point_from_observation(blocks, result_class, last_complete_block_index, last_valid)
         return {"head_chars": cut, "tail_chars": 0, "surviving_chars": cut}
@@ -445,6 +451,28 @@ def probe_recommendations(
     return recommendations
 
 
+_LABEL_MISTAKE_RE = re.compile(r"^(?:S\d{1,2}|FIRST|Q1|MID|Q3|FINAL|BLOCK=\d+)$", re.IGNORECASE)
+
+
+def find_canary_format_mistakes(
+    observed_checkpoint_canaries: list[str],
+    blocks: list[dict[str, Any]],
+) -> list[str]:
+    """Detect when a model accidentally passed checkpoint labels (e.g. 'S01') instead of hex CANARY values."""
+    all_canaries = {str(block["canary"]).upper() for block in blocks}
+    mistakes: list[str] = []
+    for raw in observed_checkpoint_canaries:
+        token = raw.strip()
+        if not token:
+            continue
+        normalized = _normalize_canary(token)
+        if normalized in all_canaries:
+            continue
+        if _LABEL_MISTAKE_RE.match(token) or _LABEL_MISTAKE_RE.match(normalized):
+            mistakes.append(token)
+    return mistakes
+
+
 def _probe_header(
     run_id: str,
     target_chars: int,
@@ -454,9 +482,10 @@ def _probe_header(
     checkpoint_scheme: str = "legacy",
 ) -> str:
     instruction = (
-        "Read the delivered tool result directly without summarizing it. Report every visible CHECKPOINT "
-        "canary (S01..S32) and the index and canary of the last block with a complete END marker. "
-        "Do not infer or reconstruct missing canaries."
+        "Read the delivered tool result directly without summarizing it. For every visible block with "
+        "CHECKPOINT=S01..S32, report its 8-char hex CANARY value (example: CHECKPOINT=S01|CANARY=6FFC3CBB "
+        "-> pass \"6FFC3CBB\" or \"S01=6FFC3CBB\", NEVER bare labels like \"S01\") and the index and hex CANARY "
+        "of the last block with a complete END marker. Do not infer or reconstruct missing canaries."
         if checkpoint_scheme == "xray"
         else "Read the delivered tool result without summarizing it. Immediately call "
         "submit_output_probe_observation with every visible CHECKPOINT canary and the index and canary "
@@ -562,6 +591,7 @@ def step_outcome(result_class: str | None, *, harness_error: str = "", reported:
     return {
         "complete": "complete",
         "tail_truncated": "truncated",
+        "nothing_inline": "truncated",
         "verification_failed": "verification_failed",
     }.get(str(result_class), "altered")
 
@@ -1074,21 +1104,30 @@ def harness_test_prompt(suite_id: str) -> str:
         "do not use run_output_probe or any other tool instead. "
         f'Call next_harness_probe with suite_id="{suite_id}". '
         "If it returns done=true, stop and tell me only the verdict and recommended_chunk_chars. "
-        "For normal steps (phase=context or phase=token_check): DO NOT open, cat, python, or grep any temp file "
-        "or external tool — read ONLY what is directly visible inline in the tool response right now. "
-        "Immediately call report_harness_probe with the same suite_id, every CHECKPOINT canary (S01..S32) "
-        "actually visible inline, the index and canary of the last block with a complete END marker (or 0 and \"\" "
-        "if no block closed), delivery (\"context\" if directly in chat, \"file\" if you used a file/tool, "
-        "\"no_file\" if cut with no backup file, \"file_unreachable\" if a file exists but cannot be opened, "
-        "\"unsure\" otherwise), and — if those optional fields are in your tool schema — "
+        "Step 1 is always inline-only (phase=context); for every following step, follow the next_phase returned "
+        "by report_harness_probe / answer_recall_check BEFORE calling next_harness_probe (so you already know "
+        "whether to open a file even if the harness hides the entire next payload in a file!). "
+        "For inline steps (phase=context or phase=token_check): DO NOT open, cat, python, or grep any temp file "
+        "or external tool — read ONLY what is directly visible inline in chat right now. If the harness hid the "
+        "entire output in a file with nothing visible inline, report observed_checkpoint_canaries=[], "
+        "last_complete_block_index=0, last_complete_canary=\"\", delivery=\"file\" (and saw_file_reference=true "
+        "if in your tool schema). "
+        "Otherwise call report_harness_probe with the same suite_id, the 8-char hex CANARY values from every "
+        "visible CHECKPOINT block (example: for CHECKPOINT=S01|CANARY=6FFC3CBB pass \"6FFC3CBB\" or "
+        "\"S01=6FFC3CBB\" — NEVER pass bare labels like \"S01\"!), the index and hex CANARY of the last block "
+        "with a complete END marker (or 0 and \"\" if no block closed), delivery (\"context\" if directly in chat, "
+        "\"file\" if saved/read via a file, \"no_file\" if cut with no backup file, \"file_unreachable\" if a file "
+        "exists but cannot be opened, \"unsure\" otherwise), and — if those optional fields are in your tool schema — "
         "saw_truncation_notice=true when the harness showed a truncation warning and saw_file_reference=true "
         "when it mentioned saving output to a file/resource. "
-        "Steps marked phase=delivery are the opposite: open any file or tool the harness provides and report "
-        "all CHECKPOINT canaries from the full saved copy. "
+        "For steps where next_phase=delivery (or phase=delivery): DO open and read any file or tool the harness "
+        "provides (even if nothing was shown inline in chat) and report every CHECKPOINT hex CANARY and the last "
+        "closed block from the full saved copy, with delivery=\"file\". "
         "When report_harness_probe requests a memory check, call answer_recall_check from your chat context alone "
         "(no tools, no files, empty string \"\" for any block you cannot see). "
-        "If next_harness_probe failed with an error, call report_harness_probe with harness_error and an empty "
-        "canary list. Never guess or reconstruct a canary. Repeat until a tool answers done=true."
+        "If report_harness_probe returns retry_step=true, fix the format and call report_harness_probe again for "
+        "the same step. If next_harness_probe failed with an error, call report_harness_probe with harness_error "
+        "and an empty canary list. Never guess or reconstruct a canary. Repeat until a tool answers done=true."
     )
 
 

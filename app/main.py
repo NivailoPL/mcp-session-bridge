@@ -48,6 +48,7 @@ from app.output_probe import (
     classify_probe_observation,
     cut_point_from_observation,
     DELIVERY_REPORTS,
+    find_canary_format_mistakes,
     pick_recall_blocks,
     plan_next_step,
     recommended_chunk_chars,
@@ -1156,28 +1157,32 @@ def _issue_output_probe(
             instructions = (
                 "Delivery check: this step measures how much one tool call can carry, not what fits "
                 "in your context. If the harness saved the full result to a file or offers a tool to read "
-                "it, use that now and report the CHECKPOINT canaries and the last complete END block of "
-                "the full result. Otherwise report what you see. Never guess a canary. Pass delivery "
-                "\"file\" if you read it through a file or tool, \"no_file\" if the harness kept no full "
-                "copy, or \"file_unreachable\" if a copy exists but you cannot open it. Then call "
-                "next_harness_probe again."
+                "it, use that now and report the 8-char hex CANARY value of every CHECKPOINT block "
+                "(example: CHECKPOINT=S01|CANARY=6FFC3CBB -> pass \"6FFC3CBB\" or \"S01=6FFC3CBB\", "
+                "NEVER bare labels like \"S01\") and the index and hex CANARY of the last complete END block "
+                "of the full result. Pass delivery=\"file\" if you read it through a file or tool, "
+                "\"no_file\" if the harness kept no full copy, or \"file_unreachable\" if a copy exists "
+                "but you cannot open it. Then call next_harness_probe again."
             )
         elif phase == "token_check":
             instructions = (
                 "Token density check (inline only): DO NOT open any file or external tool. Immediately "
-                "call report_harness_probe with this suite_id, every CHECKPOINT canary (S01..S32) you can "
-                "actually see inline right now, the index and canary of the last block with a complete END "
-                "marker, and (if in your tool schema) saw_truncation_notice and saw_file_reference. "
+                "call report_harness_probe with this suite_id, the 8-char hex CANARY value of every "
+                "CHECKPOINT block visible inline right now (example: CHECKPOINT=S01|CANARY=6FFC3CBB -> "
+                "pass \"6FFC3CBB\" or \"S01=6FFC3CBB\", NEVER bare labels like \"S01\"), the index and hex "
+                "CANARY of the last block with a complete END marker (or 0 and \"\" if none), delivery, "
+                "and (if in your tool schema) saw_truncation_notice and saw_file_reference. "
                 "Do not infer missing values. Then call next_harness_probe again."
             )
         else:
             instructions = (
                 "Inline X-ray check: DO NOT open any spilled/temp file or external tool in this step. "
-                "Immediately call report_harness_probe with this suite_id, every CHECKPOINT canary (S01..S32) "
-                "you can actually see inline right now, plus the index and canary from the last block with a "
-                "complete END marker (or 0 and \"\" if none), and (if in your tool schema) "
-                "saw_truncation_notice=true if the harness added a truncation notice and "
-                "saw_file_reference=true if it mentioned saving the rest to a file. "
+                "Immediately call report_harness_probe with this suite_id, the 8-char hex CANARY value "
+                "of every CHECKPOINT block visible inline right now (example: CHECKPOINT=S01|CANARY=6FFC3CBB "
+                "-> pass \"6FFC3CBB\" or \"S01=6FFC3CBB\", NEVER bare labels like \"S01\"), plus the index "
+                "and hex CANARY from the last block with a complete END marker (or 0 and \"\" if none), "
+                "delivery, and (if in your tool schema) saw_truncation_notice=true if the harness added a "
+                "truncation notice and saw_file_reference=true if it mentioned saving the rest to a file. "
                 "Do not infer missing values. Then call next_harness_probe again."
             )
         result |= {
@@ -1253,13 +1258,37 @@ def _plan_suite_next_step(suite: dict[str, Any]) -> tuple[int, str] | None:
 
 
 def _continue_harness_suite(suite_id: str, answer: dict[str, Any]) -> dict[str, Any]:
-    """Finish the suite when nothing is left, otherwise point the model to the next step."""
+    """Finish the suite when nothing is left, otherwise announce the upcoming phase before next_harness_probe."""
     suite = store.get_harness_probe_suite(suite_id)
     assert suite is not None
-    if _plan_suite_next_step(suite) is None:
+    planned = _plan_suite_next_step(suite)
+    if planned is None:
         return answer | _finish_harness_suite(suite_id)
-    return {"ok": True, "done": False, "suite_id": suite_id, **answer,
-            "next": "Call next_harness_probe with the same suite_id."}
+    next_target, next_phase = planned
+    if next_phase == "delivery":
+        next_instruction = (
+            f"NEXT STEP IS phase=delivery ({next_target:,} chars). Call next_harness_probe with the same suite_id. "
+            "IMPORTANT: Because this upcoming step is phase=delivery, even if your harness saves the entire tool "
+            "result to a file and shows NOTHING inline in chat, YOU MUST OPEN AND READ THAT FILE NOW and report "
+            "every CHECKPOINT hex CANARY and the last closed block from the full saved file, with delivery=\"file\"."
+        )
+    else:
+        next_instruction = (
+            f"NEXT STEP IS phase={next_phase} ({next_target:,} chars, inline only). Call next_harness_probe with "
+            "the same suite_id. DO NOT open any file in this next step: if the harness hides the entire result in a "
+            "file with nothing visible inline in chat, report observed_checkpoint_canaries=[], "
+            "last_complete_block_index=0, last_complete_canary=\"\", delivery=\"file\" (and saw_file_reference=true "
+            "if in your tool schema)."
+        )
+    return {
+        "ok": True,
+        "done": False,
+        "suite_id": suite_id,
+        **answer,
+        "next_phase": next_phase,
+        "next_target_chars": next_target,
+        "next": next_instruction,
+    }
 
 
 @mcp.tool(structured_output=LARGE_TOOL_STRUCTURED_OUTPUT)
@@ -1323,6 +1352,19 @@ def report_harness_probe(
     surviving_chars: int | None = None
     cut_at: int | None = None
     if not error_text or observed_checkpoint_canaries:
+        label_mistakes = find_canary_format_mistakes(observed_checkpoint_canaries, run["blocks"])
+        if label_mistakes:
+            sample = ", ".join(repr(item) for item in label_mistakes[:4])
+            return {
+                "ok": False,
+                "retry_step": True,
+                "error": (
+                    f"Format error: you passed checkpoint label(s) ({sample}) instead of their hex CANARY values. "
+                    "This step is still open — retry report_harness_probe right now for the SAME payload, "
+                    "passing the 8-char hex CANARY string from each visible CHECKPOINT block "
+                    '(example: CHECKPOINT=S01|CANARY=6FFC3CBB -> pass "6FFC3CBB" or "S01=6FFC3CBB").'
+                ),
+            }
         try:
             observation = classify_probe_observation(
                 run["blocks"],
