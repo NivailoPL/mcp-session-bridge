@@ -2027,11 +2027,15 @@
     .harness-unit-seg { margin-left: 8px; }
     .harness-unit-seg span { padding: 2px 9px; font-size: var(--t-meta); }
     .harness-test-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--stroke-soft); }
-    .harness-test-start input { flex: 1 1 14rem; min-width: 0; }
+    .harness-test-start input#harnessTestLabel { flex: 1 1 12rem; min-width: 0; }
+    .harness-test-session-select { flex: 0 1 11.5rem; width: auto; min-width: 9.5rem; }
+    .harness-test-new-session { display: flex; flex-basis: 100%; align-items: center; gap: 8px; padding-top: 4px; }
+    .harness-test-new-session[hidden] { display: none; }
+    .harness-test-new-session input { flex: 1 1 12rem; min-width: 0; }
     .harness-test-error { flex-basis: 100%; color: var(--danger); font-size: var(--t-meta); }
     .harness-test-error:empty { display: none; }
     .harness-test-active { display: grid; gap: 8px; margin: 12px 16px; padding: 10px 12px; border: 1px solid var(--stroke-soft); border-radius: var(--r-ctrl); background: rgba(0,0,0,.14); }
-    .harness-test-active[hidden], .harness-test-cleanup[hidden] { display: none; }
+    .harness-test-active[hidden], .harness-test-cleanup[hidden], .harness-legend[hidden], .harness-benchmark-wrap[hidden] { display: none; }
     .harness-test-active-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     .harness-test-active-text { color: var(--muted); font-size: var(--t-ctrl); }
     .harness-test-progress { height: 4px; border-radius: var(--r-pill); background: var(--stroke-soft); overflow: hidden; }
@@ -2039,36 +2043,102 @@
     .harness-test-prompt > summary { cursor: pointer; color: var(--muted); font-size: var(--t-meta); }
     .harness-test-prompt[open] > summary { margin-bottom: 6px; }
     .harness-test-active-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .harness-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 7px 16px; border-bottom: 1px solid var(--stroke-soft); background: rgba(0,0,0,.12); color: var(--muted); font-size: var(--t-label); }
+    .harness-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .harness-legend-swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+    .harness-legend-swatch[data-slot="chat"] { background: var(--ok); }
+    .harness-legend-swatch[data-slot="file"] { background: repeating-linear-gradient(-45deg, rgba(165,168,246,.82) 0 2px, rgba(99,102,241,.28) 2px 4px); border: 1px solid rgba(165,168,246,.45); }
+    .harness-legend-swatch[data-slot="cut"] { background: rgba(251,191,36,.16); border: 1px solid rgba(251,191,36,.5); }
+    .harness-legend-swatch[data-slot="blocked"] { background: rgba(251,113,133,.2); border: 1px solid rgba(251,113,133,.55); }
+    .harness-legend-scale { margin-left: auto; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--faint-ink); }
     .harness-test-list { display: grid; }
-    .harness-test-empty { padding: 12px 16px; color: var(--muted); font-size: var(--t-meta); }
+    .harness-test-empty { padding: 14px 16px; color: var(--muted); font-size: var(--t-meta); }
     .harness-test-note { padding: 5px 0; color: var(--muted); font-size: var(--t-ctrl); }
+    .harness-session { border-bottom: 1px solid var(--stroke-soft); }
+    .harness-session:last-child { border-bottom: 0; }
+    .harness-session-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px 6px 16px; background: rgba(255,255,255,.018); border-bottom: 1px solid var(--stroke-soft); }
+    .harness-session-title { font-size: 12.5px; font-weight: 700; color: var(--text); letter-spacing: .01em; }
+    .harness-session-meta { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--t-label); color: var(--muted); }
+    .harness-session-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+    .harness-session-empty { padding: 10px 16px; color: var(--muted); font-size: var(--t-meta); }
+    .harness-icon-trash {
+      display: inline-grid; place-items: center; width: 28px; min-height: 28px; height: 28px; padding: 0;
+      border: 1px solid transparent; border-radius: var(--r-xs); background: transparent; color: var(--faint-ink);
+    }
+    .harness-icon-trash:hover { color: var(--danger); border-color: rgba(251,113,133,.28); background: var(--danger-soft); }
+    .harness-icon-trash svg { width: 14px; height: 14px; }
     .harness-test { border-bottom: 1px solid var(--stroke-soft); }
-    .harness-test > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 40px; padding: 8px 16px; list-style: none; cursor: pointer; }
+    .harness-test:last-child { border-bottom: 0; }
+    .harness-test.is-excluded .harness-test-name { color: var(--muted); }
+    .harness-test > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 54px; padding: 9px 12px 9px 16px; list-style: none; cursor: pointer; }
     .harness-test > summary::-webkit-details-marker { display: none; }
     .harness-test > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid var(--faint-ink); border-bottom: 1.6px solid var(--faint-ink); transform: rotate(-45deg); transition: transform .15s ease; }
     .harness-test[open] > summary::before { transform: rotate(45deg); }
-    .harness-test-name { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .harness-row-main { display: grid; gap: 6px; min-width: 0; }
+    .harness-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+    .harness-test-name { overflow: hidden; color: var(--text); font-weight: 700; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+    .harness-tag {
+      display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 4px;
+      border: 1px solid var(--stroke); background: rgba(255,255,255,.03); color: var(--text-2);
+      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; white-space: nowrap;
+    }
+    .harness-tag[data-tone="danger"] { color: var(--danger); border-color: rgba(251,113,133,.32); background: rgba(251,113,133,.09); }
+    .harness-tag[data-tone="warn"] { color: var(--warn); border-color: rgba(251,191,36,.28); background: rgba(251,191,36,.08); }
+    .harness-tag[data-tone="accent"] { color: var(--accent-ink); border-color: rgba(122,125,240,.3); background: rgba(99,102,241,.11); }
+    .harness-tag[data-tone="muted"] { color: var(--faint-ink); border-style: dashed; }
+    .harness-row-numbers { margin-left: auto; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .harness-bar { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 2px; height: 8px; padding: 1px; border-radius: 3px; background: rgba(0,0,0,.28); }
+    .harness-bar-slot { border-radius: 1.5px; min-width: 0; }
+    .harness-bar-slot[data-slot="chat"] { background: var(--ok); box-shadow: 0 0 6px rgba(52,211,153,.18); }
+    .harness-bar-slot[data-slot="file"] { background: repeating-linear-gradient(-45deg, rgba(165,168,246,.82) 0 2px, rgba(99,102,241,.22) 2px 4px); }
+    .harness-bar-slot[data-slot="cut"] { background: rgba(251,191,36,.17); box-shadow: inset 0 0 0 1px rgba(251,191,36,.34); }
+    .harness-bar-slot[data-slot="blocked"] { background: rgba(251,113,133,.18); box-shadow: inset 0 0 0 1px rgba(251,113,133,.36); }
+    .harness-bar-slot[data-slot="pending"] { background: rgba(255,255,255,.07); }
     .harness-test-meta { color: var(--muted); font-size: var(--t-meta); white-space: nowrap; }
-    .harness-test-body { display: grid; gap: 4px; padding: 0 16px 12px 34px; }
-    .harness-test-step { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr); gap: 8px; padding: 5px 0; font-size: var(--t-ctrl); line-height: 1.5; }
+    .harness-test-body { display: grid; gap: 8px; padding: 2px 16px 14px 32px; }
+    .harness-test-verdict { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--stroke); border-radius: var(--r-ctrl); background: rgba(255,255,255,.025); color: var(--text); font-size: var(--t-ctrl); line-height: 1.5; }
+    .harness-test-verdict[data-tone="warn"] { border-color: rgba(251,191,36,.25); background: var(--warn-soft); }
+    .harness-test-verdict-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--stroke-soft); }
+    .harness-include-toggle { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); font-size: var(--t-meta); cursor: pointer; user-select: none; }
+    .harness-include-toggle input { width: auto; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    .harness-steps-details > summary { cursor: pointer; color: var(--muted); font-size: var(--t-meta); font-weight: 600; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; }
+    .harness-steps-details > summary::-webkit-details-marker { display: none; }
+    .harness-steps-details > summary::before { content: "+"; font-family: "Geist Mono", monospace; color: var(--faint-ink); }
+    .harness-steps-details[open] > summary::before { content: "−"; }
+    .harness-steps-list { display: grid; gap: 2px; margin-top: 4px; padding-left: 4px; border-left: 1px solid var(--stroke-soft); }
+    .harness-test-step { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr); gap: 8px; padding: 4px 0 4px 6px; font-size: var(--t-meta); line-height: 1.45; }
     .harness-test-step-icon { font-weight: 700; text-align: center; }
     .harness-test-step-icon[data-tone="ok"] { color: var(--ok); }
     .harness-test-step-icon[data-tone="warn"] { color: var(--warn); }
     .harness-test-step-icon[data-tone="fail"] { color: var(--danger); }
     .harness-test-step-icon[data-tone="off"] { color: var(--muted); }
-    .harness-test-step-icon[data-kind] { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; margin-top: .1rem; border-radius: var(--r-pill); font-size: 11px; line-height: 1; }
+    .harness-test-step-icon[data-kind] { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; margin-top: .05rem; border-radius: var(--r-pill); font-size: 10.5px; line-height: 1; }
     .harness-test-step-icon[data-kind="context"] { color: #06281c; background: var(--ok); }
-    .harness-test-step-icon[data-kind="delivered"] { color: var(--muted); border: 1px dashed var(--faint-ink); }
+    .harness-test-step-icon[data-kind="delivered"] { color: var(--accent-ink); border: 1px dashed rgba(165,168,246,.55); }
     .harness-test-step-icon[data-kind="context-file"] { color: var(--warn); border: 1px solid var(--warn); }
     .harness-test-step strong { color: var(--text); font-weight: 600; }
     .harness-test-step span { color: var(--muted); }
-    .harness-test-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border-radius: var(--r-ctrl); background: var(--accent-soft); color: var(--text); font-size: var(--t-ctrl); }
-    .harness-test-verdict > span { flex: 1 1 14rem; }
-    .harness-test-verdict[data-tone="warn"] { background: var(--warn-soft); }
-    .harness-test-row-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
-    .harness-test-cleanup { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--stroke-soft); }
+    .harness-step-mini-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(3px, 1fr)); gap: 1px; height: 4px; max-width: 15rem; margin-top: 4px; }
+    .harness-step-mini-bar i { display: block; border-radius: 1px; background: rgba(251,191,36,.22); }
+    .harness-step-mini-bar i.is-hit { background: var(--ok); }
+    .harness-test-row-actions { display: flex; gap: 6px; align-items: center; }
+    .harness-test-cleanup { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding: 9px 16px; border-top: 1px solid var(--stroke-soft); background: rgba(0,0,0,.1); }
     .harness-test-cleanup-meta { margin-right: auto; color: var(--muted); font-size: var(--t-meta); }
     .harness-test-subhead { display: flex; align-items: center; gap: .5rem; margin: .4rem 0 0; color: var(--text); font-size: 13px; font-weight: 600; }
+    /* Shareable LinkedIn Benchmark Card */
+    .harness-benchmark-wrap { display: grid; gap: 8px; margin: 12px 16px; }
+    .harness-benchmark-frame { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--stroke-strong); border-radius: var(--r-card); background: linear-gradient(180deg, #131620 0%, #0d0f15 100%); box-shadow: var(--shadow-pop); }
+    .harness-benchmark-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; padding-bottom: 10px; border-bottom: 1px solid var(--stroke-soft); }
+    .harness-benchmark-eyebrow { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-ink); }
+    .harness-benchmark-title { margin: 2px 0 0; font-size: 16px; font-weight: 800; letter-spacing: -.01em; color: var(--text); }
+    .harness-benchmark-sub { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--t-label); color: var(--muted); }
+    .harness-benchmark-rows { display: grid; gap: 10px; }
+    .harness-benchmark-row { display: grid; gap: 5px; }
+    .harness-benchmark-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+    .harness-benchmark-name { font-weight: 700; font-size: 13.5px; color: var(--text); min-width: 7.5rem; }
+    .harness-benchmark-stats { margin-left: auto; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .harness-benchmark-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--stroke-soft); font-size: var(--t-label); color: var(--muted); }
+    .harness-benchmark-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
     /* Search */
     .rag-group-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(12rem,1fr)); gap: .5rem; width: 100%; }
@@ -2234,8 +2304,9 @@
       .settings-dialog .context-help-box { left: 12px; right: 12px; width: auto; }
       .probe-result { grid-template-columns: minmax(0, 1fr) auto auto; }
       .harness-test > summary { grid-template-columns: auto minmax(0, 1fr) auto; }
-      .harness-test > summary > .harness-test-meta { display: none; }
+      .harness-row-numbers { margin-left: 0; width: 100%; }
       .harness-test-body { padding-left: 16px; }
+      .harness-test-session-select { flex: 1 1 100%; }
       .probe-result > :nth-child(4) { display: none; }
       .status-command-list { grid-template-columns: 1fr; }
       .search-command { flex-wrap: wrap; }
@@ -2881,7 +2952,7 @@
           <section class="settings-group">
             <div class="settings-group-head">
               <h5>Harness limits</h5>
-              <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Harness limits" aria-describedby="settingsHelpCapacity">?</button><span id="settingsHelpCapacity" class="context-help-box" role="tooltip">Measures how large a single tool result each harness really accepts. Type the harness name, paste the prompt into that harness (a fresh chat is best) and Bridge picks every size itself: it grows from 32k characters, walks down when that is already too much, and reads the exact cut point when a harness truncates. After every whole delivery the model must recall three random blocks without tools, which shows whether the result is really in its context or was moved to a file or compacted. When it leaves context, the test keeps growing to find how much one tool call can still carry. Marks: green check, in context; amber check, all of it arrived but the model read it from a file; half circle, only part of it reached context; dashed check, delivery check only. A test that dies with its chat continues when you paste the same prompt into a new one. Every recommendation keeps a 25% safety margin; when all clients share one chunk size, stay at or below the weakest harness.</span></span>
+              <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Harness limits" aria-describedby="settingsHelpCapacity">?</button><span id="settingsHelpCapacity" class="context-help-box" role="tooltip">X-ray benchmark of how each harness handles large MCP tool outputs. Paste one prompt into the harness (best in a fresh chat): Bridge maps 32 segments across the payload to see whether the harness keeps the whole result in chat, cuts the end, silently removes the middle, saves the overflow to a file, or blocks the call — and runs an automatic token-density check to tell character limits from token limits. Group monthly runs into Test sessions, open the Benchmark card for a shareable summary, uncheck guest harnesses you don't use daily, or click any trash icon to clean up instantly.</span></span>
               <span id="probeVerifiedCount" class="settings-pill"></span>
               <div class="settings-seg harness-unit-seg" role="radiogroup" aria-label="Show sizes in" data-settings-instant>
                 <label><input id="harnessUnitChars" type="radio" name="harnessUnit" value="chars" checked><span>chars</span></label>
@@ -2894,8 +2965,14 @@
             </div>
             <form id="harnessTestForm" class="harness-test-start" novalidate data-settings-instant>
               <label class="sr-only" for="harnessTestLabel">Harness name</label>
-              <input id="harnessTestLabel" type="text" maxlength="80" placeholder="chatgpt.com" autocomplete="off">
+              <input id="harnessTestLabel" type="text" maxlength="80" placeholder="chatgpt.com, claude.ai, grok.com…" autocomplete="off">
+              <label class="sr-only" for="harnessTestSessionSelect">Test session</label>
+              <select id="harnessTestSessionSelect" class="harness-test-session-select" title="Group this test into a session"></select>
               <button type="submit" class="primary settings-compact" id="harnessTestStart">Get test prompt</button>
+              <div id="harnessTestNewSessionRow" class="harness-test-new-session" hidden>
+                <input id="harnessTestNewSessionName" type="text" maxlength="80" placeholder="Session name, e.g. December 2026" autocomplete="off">
+                <button type="button" class="ghost settings-compact" id="harnessTestSessionCreate">Create session</button>
+              </div>
               <span id="harnessTestError" class="harness-test-error" role="alert"></span>
             </form>
             <div id="harnessTestActive" class="harness-test-active" hidden data-settings-instant>
@@ -2913,11 +2990,19 @@
                 <button type="button" class="ghost settings-compact" id="harnessTestDismiss">Hide</button>
               </div>
             </div>
+            <div id="harnessBenchmarkWrap" class="harness-benchmark-wrap" hidden data-settings-instant></div>
+            <div id="harnessLegend" class="harness-legend" hidden aria-hidden="true">
+              <span class="harness-legend-item"><i class="harness-legend-swatch" data-slot="chat"></i>In chat</span>
+              <span class="harness-legend-item"><i class="harness-legend-swatch" data-slot="file"></i>Saved in file</span>
+              <span class="harness-legend-item"><i class="harness-legend-swatch" data-slot="cut"></i>Cut off</span>
+              <span class="harness-legend-item"><i class="harness-legend-swatch" data-slot="blocked"></i>Blocked</span>
+              <span class="harness-legend-scale">0 → 250k chars</span>
+            </div>
             <div id="harnessTestList" class="harness-test-list"></div>
             <div id="harnessTestCleanup" class="harness-test-cleanup" hidden>
               <span id="harnessTestCleanupMeta" class="harness-test-cleanup-meta"></span>
               <button type="button" class="ghost settings-compact" id="harnessTestKeepLatest">Keep latest per harness</button>
-              <button type="button" class="ghost settings-compact danger" id="harnessTestDeleteAll">Delete all</button>
+              <button type="button" class="ghost settings-compact danger" id="harnessTestDeleteAll">Clear all</button>
             </div>
             <details class="settings-disclosure" data-settings-instant>
               <summary><span class="settings-disclosure-title">Advanced</span><span class="settings-disclosure-meta">profile, start size, manual probe</span></summary>
@@ -3645,7 +3730,7 @@
       const ALLOWED_FILE_EXTENSIONS = new Set([...TEXT_FILE_EXTENSIONS, ".pdf", ...IMAGE_FILE_EXTENSIONS]);
 
       const state = {
-        harnessTest: { active: null, timer: null, unit: null },
+        harnessTest: { active: null, timer: null, unit: null, selectedSessionId: null, benchmarkSessionId: null },
         csrfToken: "",
         sessions: [],
         groups: [],
@@ -4030,6 +4115,8 @@
         "aiRenameMaxWords", "aiRenameMaxWordsValue",
         "probeVerifiedCount", "probeSafeSource", "probeSafeValue", "probeSafeApply", "probeResultsMeta",
         "harnessTestForm", "harnessTestLabel", "harnessTestStart", "harnessTestError", "harnessTestActive",
+        "harnessTestSessionSelect", "harnessTestNewSessionRow", "harnessTestNewSessionName", "harnessTestSessionCreate",
+        "harnessBenchmarkWrap", "harnessLegend",
         "harnessTestActiveText", "harnessTestActivePill", "harnessTestProgressBar", "harnessTestPrompt",
         "harnessTestCopy", "harnessTestDismiss", "harnessTestList", "harnessTestCleanup", "harnessTestCleanupMeta",
         "harnessTestKeepLatest", "harnessTestDeleteAll", "harnessTestProfile", "harnessTestStartChars",
@@ -4669,6 +4756,11 @@
         settingsDom.probePromptCopy.addEventListener("click", () => copyOutputProbePrompt());
         settingsDom.harnessTestForm.addEventListener("submit", (event) => { event.preventDefault(); startHarnessTest(); });
         settingsDom.harnessTestLabel.addEventListener("input", () => { settingsDom.harnessTestError.textContent = ""; });
+        settingsDom.harnessTestSessionSelect.addEventListener("change", () => onHarnessSessionSelectChange());
+        settingsDom.harnessTestSessionCreate.addEventListener("click", () => createHarnessTestSession());
+        settingsDom.harnessTestNewSessionName.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") { event.preventDefault(); createHarnessTestSession(); }
+        });
         settingsDom.harnessTestCopy.addEventListener("click", () => copyHarnessTestPrompt());
         settingsDom.harnessTestDismiss.addEventListener("click", () => { state.harnessTest.active = null; renderHarnessTests(); });
         settingsDom.harnessTestKeepLatest.addEventListener("click", () => cleanupHarnessTests("keep_latest"));
@@ -4684,7 +4776,10 @@
         }
         dom.aiSettingsDialog.addEventListener("close", () => stopHarnessTestPolling());
         settingsDom.probeSafeApply.addEventListener("click", () => {
-          selectTranscriptChunkRecommendation(Number(settingsDom.probeSafeApply.dataset.value));
+          selectTranscriptChunkRecommendation(
+            Number(settingsDom.probeSafeApply.dataset.value),
+            Number(settingsDom.probeSafeApply.dataset.lines || 0),
+          );
         });
         for (const node of [settingsDom.probeHarnessLabel, settingsDom.probeTargetChars, settingsDom.probeContentProfile]) {
           node.addEventListener("input", renderOutputProbePrompt);
@@ -5505,19 +5600,23 @@
 
         const weakest = transcript.safe_chunk;
         if (!weakest) {
-          settingsDom.probeSafeValue.textContent = recommendations.length ? "No Transcript Markdown result yet" : "No tested harness yet";
+          settingsDom.probeSafeValue.textContent = recommendations.length ? "No Transcript Markdown result yet" : "No included harness tested yet";
           settingsDom.probeSafeValue.className = "settings-value-muted";
           settingsDom.probeSafeSource.textContent = "";
           settingsDom.probeSafeApply.hidden = true;
         } else {
+          const recChars = Number(weakest.recommended_chunk_chars || 0);
+          const recLines = Number(weakest.recommended_chunk_lines || recommendedChunkLinesFor(recChars));
           settingsDom.probeSafeValue.textContent = harnessUnit() === "tokens"
-            ? `≈${harnessTokens(weakest.recommended_chunk_chars, "transcript_markdown").toLocaleString()} tokens`
-            : `${chars(weakest.recommended_chunk_chars)} chars`;
+            ? `≈${harnessTokens(recChars, "transcript_markdown").toLocaleString()} tokens`
+            : `${chars(recChars)} chars`;
           settingsDom.probeSafeValue.className = "settings-value settings-value-mono";
-          settingsDom.probeSafeSource.textContent = `limited by ${weakest.harness_label}`;
-          const current = Number.parseInt(settingsDom.transcriptChunkMaxChars.value, 10);
-          settingsDom.probeSafeApply.hidden = current === weakest.recommended_chunk_chars;
-          settingsDom.probeSafeApply.dataset.value = String(weakest.recommended_chunk_chars);
+          settingsDom.probeSafeSource.textContent = `limited by ${weakest.harness_label} · ${chars(recLines)} lines`;
+          const currentChars = Number.parseInt(settingsDom.transcriptChunkMaxChars.value, 10);
+          const currentLines = Number.parseInt(settingsDom.transcriptChunkMaxLines.value, 10);
+          settingsDom.probeSafeApply.hidden = currentChars === recChars && currentLines >= recLines;
+          settingsDom.probeSafeApply.dataset.value = String(recChars);
+          settingsDom.probeSafeApply.dataset.lines = String(recLines);
         }
 
         settingsDom.probeResults.replaceChildren();
@@ -5556,119 +5655,296 @@
         try { return localStorage.getItem("mcp-admin:harness-unit") === "tokens" ? "tokens" : "chars"; } catch (_) { return "chars"; }
       }
 
-      // Tokens are an estimate: tokenizers differ per model, so the ratio is a rough one per profile.
       function harnessTokens(chars, profile) {
         const ratios = state.settings?.harness_tests?.chars_per_token || { transcript_markdown: 4, transport_canary: 1.5 };
         return Math.round(Number(chars || 0) / (ratios[profile || "transcript_markdown"] || 4));
+      }
+
+      function recommendedChunkLinesFor(chunkChars) {
+        const ratio = Number(state.settings?.harness_tests?.estimated_chars_per_line || 40);
+        const current = Number.parseInt(settingsDom.transcriptChunkMaxLines.value, 10) || 180;
+        const needed = Math.ceil(Number(chunkChars || 0) / ratio / 50) * 50;
+        return Math.min(10000, Math.max(1, current, needed));
       }
 
       function harnessK(value, profile) {
         const tokens = harnessUnit() === "tokens";
         const number = tokens ? harnessTokens(value, profile) : Number(value || 0);
         const text = number >= 10000 ? `${Math.round(number / 1000)}k` : number.toLocaleString();
-        return tokens ? `${text} tokens` : text;
+        return tokens ? `≈${text} tok` : text;
       }
 
-      // A full amount in the chosen unit, e.g. "92,000 chars" or "≈23,000 tokens".
       function harnessAmount(chars, profile) {
         return harnessUnit() === "tokens"
           ? `≈${harnessTokens(chars, profile).toLocaleString()} tokens`
           : `${Number(chars || 0).toLocaleString()} chars`;
       }
 
-      // Both units, for the number a decision is made on.
       function harnessBoth(chars, profile) {
         return `${Number(chars || 0).toLocaleString()} chars (≈${harnessTokens(chars, profile).toLocaleString()} tokens)`;
       }
 
-      // The pill on a harness row: what this harness can take, in a few words.
-      function harnessVerdictPill(suite) {
-        const verdict = suite.verdict || {};
-        if (suite.status === "running") {
-          return suite.steps.length ? [`Running · step ${suite.steps.length}`, "accent"] : ["Waiting for the harness", "accent"];
-        }
-        const hi = harnessK(verdict.smallest_failing_chars, suite.content_profile);
-        switch (verdict.verdict) {
-          case "no_limit": return ["No limit up to 250k", "ok"];
-          case "truncates": return [`Truncates above ~${hi}`, "warn"];
-          case "rejects": return [`Rejects above ~${hi}`, "warn"];
-          case "drops_middle": return [`Drops the middle above ~${hi}`, "warn"];
-          case "leaves_context": return [`Leaves context above ~${hi}`, "warn"];
-          // Name the size proven in context, not the first one that failed.
-          case "context_then_file": return [`${harnessK(verdict.largest_complete_chars, suite.content_profile)} in context, rest via file`, "warn"];
-          case "fails_above": return [`Fails above ~${hi}`, "warn"];
-          case "fails_small": return ["Fails even at 4k", "fail"];
-          case "passes_up_to": return [`Unfinished · ${harnessK(verdict.largest_complete_chars, suite.content_profile)} passed`, "off"];
-          default: return [suite.status === "unfinished" ? "Not started" : "Waiting", "off"];
+      function defaultTestSessionName() {
+        try {
+          return new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+        } catch (_) {
+          return "Monthly benchmark";
         }
       }
 
-      // One sentence per step: what was sent, what arrived, what it means.
-      // Which blocks the model still knew tells how the harness lost the rest.
+      function harnessTrashButton(ariaLabel, onClick) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "harness-icon-trash";
+        btn.title = ariaLabel;
+        btn.setAttribute("aria-label", ariaLabel);
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v5M14 11v5"></path></svg>';
+        btn.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onClick();
+        });
+        return btn;
+      }
+
+      function harnessTag(text, tone = "", title = "") {
+        const node = spanCls("harness-tag", text);
+        if (tone) node.dataset.tone = tone;
+        if (title) node.title = title;
+        return node;
+      }
+
+      // Plain-human behavior summary: what this Lab's harness actually does with large tool outputs.
+      function harnessBehaviorMeta(suite) {
+        const verdict = suite.verdict || {};
+        const profile = suite.content_profile || "transcript_markdown";
+        if (suite.status === "running") {
+          const stepLabel = suite.steps.length ? `Running · step ${suite.steps.length}` : "Waiting for harness";
+          return {
+            label: stepLabel,
+            tone: "accent",
+            numbers: suite.steps.length ? `${suite.steps.length} step${suite.steps.length === 1 ? "" : "s"}` : "paste prompt",
+            story: "Test in progress — paste the prompt into the harness and let it run until finished.",
+            unitTag: null,
+            noticeTag: null,
+          };
+        }
+        const lo = Number(verdict.largest_complete_chars || 0);
+        const hi = Number(verdict.smallest_failing_chars || 0);
+        const delivered = Number(verdict.largest_delivered_chars || 0);
+        const bar = verdict.bar || {};
+        const loK = harnessK(lo, profile);
+        const hiK = harnessK(hi, profile);
+        const loAmt = harnessAmount(lo, profile);
+        const hiAmt = harnessAmount(hi, profile);
+
+        let unitTag = null;
+        if (verdict.limit_unit === "tokens") unitTag = ["Token limit", "accent", "Verified by token-density probe: cuts by token count"];
+        else if (verdict.limit_unit === "chars") unitTag = ["Char limit", "", "Verified by token-density probe: cuts by character/byte length"];
+
+        let noticeTag = null;
+        if (verdict.transparency === "silent") noticeTag = ["Silent cut", "danger", "No truncation warning is shown — model may not realize data is missing"];
+        else if (verdict.transparency === "with_notice") noticeTag = ["With notice", "warn", "Harness adds an explicit truncation warning"];
+        else if (verdict.transparency === "file_backed") noticeTag = ["File copy", "accent", "Full result is saved to a file the model can open"];
+
+        switch (verdict.verdict) {
+          case "no_limit":
+            return {
+              label: "Full result in chat",
+              tone: "ok",
+              numbers: `${harnessK(250000, profile)}+ in chat`,
+              story: `Puts the entire tool output straight into active chat memory up to ${harnessAmount(250000, profile)} without cutting or offloading.`,
+              unitTag: null,
+              noticeTag: ["Lossless", "", "Entire payload stays directly in chat context"],
+            };
+          case "context_then_file": {
+            const delivText = delivered ? `${harnessK(delivered, profile)}${verdict.smallest_undelivered_chars ? "" : "+"}` : "file";
+            const delivFull = delivered ? `${harnessAmount(delivered, profile)}${verdict.smallest_undelivered_chars ? "" : "+"}` : "the full copy";
+            return {
+              label: "Preview in chat, rest in file",
+              tone: "accent",
+              numbers: `${loK} in chat · ${delivText} file`,
+              story: `Shows only ~${loAmt} directly in chat and saves ${delivFull} to a local/sandbox file. Nothing is lost, but lazy models often answer from the preview without opening the file.`,
+              unitTag,
+              noticeTag,
+            };
+          }
+          case "truncates":
+            return {
+              label: "Cuts off the end",
+              tone: "warn",
+              numbers: `${loK} in chat · cut @ ~${hiK}`,
+              story: `Keeps the start in chat and drops the tail past ~${hiAmt}${verdict.transparency === "with_notice" ? " with an explicit truncation notice" : " silently, with no warning"} (no backup file is kept).`,
+              unitTag,
+              noticeTag,
+            };
+          case "drops_middle": {
+            const hChars = Number(bar.head_chars || Math.round(lo / 2));
+            const tChars = Number(bar.tail_chars || Math.round(lo / 2));
+            const parts = (hChars && tChars) ? ` (~${harnessK(hChars, profile)} + ~${harnessK(tChars, profile)})` : "";
+            return {
+              label: "Cuts out the middle",
+              tone: "warn",
+              numbers: `${loK} in chat${parts}`,
+              story: `Above ~${hiAmt}, keeps ~${harnessAmount(hChars, profile)} at the start and ~${harnessAmount(tChars, profile)} at the end while cutting out the middle${verdict.transparency === "with_notice" ? " with a notice" : " silently — models see both start and end and may assume nothing is missing"}.`,
+              unitTag,
+              noticeTag,
+            };
+          }
+          case "drops_start":
+            return {
+              label: "Cuts off the start",
+              tone: "warn",
+              numbers: `${loK} in chat · start cut`,
+              story: `Drops the beginning of tool outputs above ~${hiAmt} and keeps only the end.`,
+              unitTag,
+              noticeTag,
+            };
+          case "rejects":
+            return {
+              label: "Blocks large results",
+              tone: "fail",
+              numbers: `${loK} in chat · error > ~${hiK}`,
+              story: `Refuses tool outputs above ~${hiAmt} outright with a tool error; nothing reaches the model.`,
+              unitTag,
+              noticeTag: ["Hard error", "danger", "Fails loudly with an error above the limit"],
+            };
+          case "leaves_context":
+            return {
+              label: "Compacts out of chat",
+              tone: "warn",
+              numbers: `${loK} in chat`,
+              story: `Receives the tool output, then evicts or compacts content out of active chat memory above ~${hiAmt}.`,
+              unitTag,
+              noticeTag,
+            };
+          case "fails_small":
+            return {
+              label: "Broken even at 4k",
+              tone: "fail",
+              numbers: "0 in chat",
+              story: "Even the smallest 4k probe did not arrive — check the MCP connector rather than chunk size.",
+              unitTag: null,
+              noticeTag: null,
+            };
+          case "passes_up_to":
+            return {
+              label: "Unfinished test",
+              tone: "off",
+              numbers: `${loK} verified so far`,
+              story: "Stopped before finishing all probe steps. Paste the prompt again or start a fresh run.",
+              unitTag: null,
+              noticeTag: null,
+            };
+          default:
+            return {
+              label: suite.status === "unfinished" ? "Not started" : `Fails above ~${hiK}`,
+              tone: "off",
+              numbers: lo ? `${loK} in chat` : "no steps",
+              story: "Test did not complete cleanly.",
+              unitTag,
+              noticeTag,
+            };
+        }
+      }
+
+      function harnessVerdictPill(suite) {
+        const meta = harnessBehaviorMeta(suite);
+        return [meta.label, meta.tone];
+      }
+
+      function renderHarnessBar(suite) {
+        const wrap = div("harness-bar");
+        const slots = (suite.status !== "running" && suite.verdict?.bar?.slots?.length === 32)
+          ? suite.verdict.bar.slots
+          : Array.from({ length: 32 }, (_, idx) => (suite.status === "running" && idx < suite.steps.length * 4 ? "chat" : "pending"));
+        const counts = { chat: 0, file: 0, cut: 0, blocked: 0 };
+        for (const kind of slots) {
+          if (counts[kind] !== undefined) counts[kind] += 1;
+          const cell = document.createElement("span");
+          cell.className = "harness-bar-slot";
+          cell.dataset.slot = kind;
+          wrap.append(cell);
+        }
+        wrap.title = `0 → 250k scale · In chat: ${Math.round((counts.chat / 32) * 100)}%`
+          + (counts.file ? ` · In file: ${Math.round((counts.file / 32) * 100)}%` : "")
+          + (counts.cut ? ` · Cut off: ${Math.round((counts.cut / 32) * 100)}%` : "")
+          + (counts.blocked ? ` · Blocked: ${Math.round((counts.blocked / 32) * 100)}%` : "");
+        return wrap;
+      }
+
       function harnessPartialRecallText(step, size, asked, fromFile) {
         const hits = step.recall_hits || [];
-        if (hits.length && hits.every(Boolean) && step.delivery === "file") {
-          return ["✓", "warn", `${size}: all of it, but read from a file.`, `It recalled all ${asked} blocks, the last one included, yet said it read the result from a file. It may have pulled the file into its context itself, so this size doesn't prove what the harness puts in context; the test looked lower for a clean pass.`, "context-file"];
+        if (hits.length && hits.every(Boolean) && (step.delivery === "file" || step.saw_file_reference)) {
+          return ["✓", "warn", `${size}: read via file.`, `Recalled all ${asked} blocks, but the harness delivered the output through a file rather than inline chat memory.`, "context-file"];
         }
         const lastMissed = hits.length && hits[hits.length - 1] === false;
         if (lastMissed && hits.slice(0, -1).some(Boolean)) {
-          return ["◐", "warn", `${size}: only the start in context.`, `Without tools the model recalled the blocks near the start but not the one at the very end. This harness shows only the beginning of a large result in context and keeps the rest in a file.${fromFile}`];
+          return ["◐", "warn", `${size}: only start in chat.`, `Recalled early blocks without tools, but missed the end block — overflow was offloaded or cut.${fromFile}`];
         }
         if (hits.length && !lastMissed) {
-          return ["◐", "warn", `${size}: middle missing from context.`, `Without tools the model recalled the end of the result but not every block before it: part of the middle fell out of its context.${fromFile}`];
+          return ["◐", "warn", `${size}: middle missing from chat.`, `Recalled the end block but missed an earlier block.${fromFile}`];
         }
-        return ["◐", "warn", `${size}: arrived, partly in context.`, `Without tools the model recalled ${step.recall_score} of ${asked} blocks: parts of the result fell out of its context.${fromFile}`];
+        return ["◐", "warn", `${size}: partly in chat.`, `Recalled ${step.recall_score} of ${asked} blocks from memory.${fromFile}`];
       }
 
-      function harnessStepText(step, profile, suiteVerdict = "") {
-        const size = harnessAmount(step.target_chars, profile);
-        const amount = (chars) => harnessAmount(chars, profile);
-        const checkpoints = (step.matched_checkpoints || []).join(", ") || "none";
+      function harnessStepText(step, suiteProfile, suiteVerdict = "") {
+        const stepProfile = step.content_profile || suiteProfile || "transcript_markdown";
+        const size = harnessAmount(step.target_chars, stepProfile);
+        const amount = (chars) => harnessAmount(chars, stepProfile);
+        const prefix = step.phase === "token_check"
+          ? "Token-density check · "
+          : step.phase === "delivery"
+            ? "File delivery check · "
+            : "";
         const texts = {
-          complete: ["✓", "ok", `${size}: arrived whole.`, "Every checkpoint and the final block matched."],
-          truncated: ["✂", "warn", `${size}: cut off.`, `The model saw the start, but the result ended at about ${amount(step.cut_at_chars)}. This harness truncates silently: no error, the tail just isn't there.`],
-          rejected: ["✕", "fail", `${size}: rejected.`, step.harness_error ? `The harness refused the result: “${step.harness_error}”.` : "The harness refused the result."],
-          altered: (step.matched_checkpoints || []).includes("FIRST")
-            ? ["!", "warn", `${size}: middle missing.`, `The model got the start and the end, but part of the payload was gone (checkpoints seen: ${checkpoints}). The harness cut it out silently, so a model would not know anything is missing.`]
-            : ["!", "warn", `${size}: start missing.`, `The beginning of the payload never reached the model (checkpoints seen: ${checkpoints}). The harness dropped it silently.`],
-          verification_failed: ["?", "warn", `${size}: misread.`, "The model reported markers that don't match the payload. This counts as a failure at this size, though the harness itself may be fine."],
-          no_report: ["…", "off", `${size}: no report.`, "The step was sent, but the model never reported back. The harness most likely lost or rejected the result."],
+          complete: ["✓", "ok", `${prefix}${size}: arrived whole.`, step.phase === "token_check" ? "High-token-density payload passed inline → limits by characters, not tokens." : "Every segment and the final block matched."],
+          truncated: ["✂", "warn", `${prefix}${size}: end cut off.`, step.phase === "token_check"
+            ? `High-token-density payload was cut at ~${amount(step.cut_at_chars)} → limits by tokens!`
+            : `Ended at ~${amount(step.cut_at_chars)}${step.saw_truncation_notice ? " (with truncation notice)" : " (silent cut)"}.`],
+          rejected: ["✕", "fail", `${prefix}${size}: blocked.`, step.harness_error ? `Refused with error: “${step.harness_error}”.` : "Refused by the harness."],
+          altered: step.result_class === "head_removed"
+            ? ["!", "warn", `${prefix}${size}: start missing.`, `Dropped the start, keeping ~${amount(step.tail_chars || step.surviving_chars)} at the end.`]
+            : ["!", "warn", `${prefix}${size}: middle removed.`, (step.head_chars && step.tail_chars)
+              ? `Kept ~${amount(step.head_chars)} at start + ~${amount(step.tail_chars)} at end (~${amount(step.surviving_chars)} total); middle cut out.`
+              : "Start and end survived, middle section was removed."],
+          verification_failed: ["?", "warn", `${prefix}${size}: misread.`, "Model reported markers that did not match the sent payload."],
+          no_report: ["…", "off", `${prefix}${size}: no report.`, "Model never reported back — the harness likely dropped or rejected the call."],
         };
-        if (step.phase !== "delivery" && step.outcome === "truncated" && suiteVerdict === "context_then_file") {
-          texts.truncated = ["◐", "warn", `${size}: only the start in context.`, `The model saw about ${amount(step.cut_at_chars)} directly; the rest stayed in the harness's file, which the delivery check read later. Nothing was lost, but a model has to open that file to see it.`];
+        if (step.phase === "context" && step.outcome === "truncated" && suiteVerdict === "context_then_file") {
+          texts.truncated = ["◐", "warn", `${size}: ~${amount(step.cut_at_chars)} preview in chat.`, "Only the opening preview appeared inline; the full output stayed in the harness's file."];
         }
         if (step.phase === "delivery" && step.outcome === "truncated") {
           const cutAt = amount(step.cut_at_chars);
-          const note = step.harness_error ? ` The model's note: “${step.harness_error}”.` : "";
           texts.truncated = step.delivery === "file"
-            ? ["✂", "warn", `${size}: cut off, even through the file.`, `The model read the harness's file and the result still ended at about ${cutAt}. That is the most one tool call carries here.${note}`]
+            ? ["✂", "warn", `${prefix}${size}: cut at ~${cutAt} even in file.`, "Even the saved file stops there."]
             : step.delivery === "no_file"
-              ? ["✂", "warn", `${size}: cut off, no file kept.`, `The harness keeps no full copy, so the result ends at about ${cutAt} for good. That is the most one tool call carries here.${note}`]
-              : ["✂", "off", `${size}: no file access in this chat.`, `Asked to read the full result through a file or tool, the model still saw only about ${cutAt}.${note} So how much one call can carry stays unmeasured; a chat with file or code tools turned on may get further.`];
+              ? ["✂", "warn", `${prefix}${size}: hard cut at ~${cutAt} (no file).`, "Harness keeps no backup copy."]
+              : ["✂", "off", `${prefix}${size}: no file opened (~${cutAt} seen).`, "Model could not open a backup file in this chat."];
         }
         const asked = (step.recall_blocks || []).length;
-        const fromFile = step.delivery === "file" ? " The model said it read this result from a file." : "";
+        const fromFile = (step.delivery === "file" || step.saw_file_reference) ? " (File reference reported.)" : "";
         texts.spilled = step.recall_score === null || step.recall_score === undefined
-          ? ["◐", "warn", `${size}: arrived, memory check skipped.`, `Every checkpoint came through, but the model didn't answer the memory check, so it isn't proven to be in context.${fromFile}`]
+          ? ["◐", "warn", `${prefix}${size}: memory check skipped.`, `Delivered, but not proven in active chat context.${fromFile}`]
           : step.recall_score === 0
-            ? ["◐", "warn", `${size}: arrived, but not in context.`, `Every checkpoint came through, yet without tools the model recalled none of ${asked} random blocks. The harness most likely moved the result to a file or compacted it.${fromFile}`]
-            : harnessPartialRecallText(step, size, asked, fromFile);
-        // Three kinds of success: proven in context, delivered only, or an older run without the memory test.
+            ? ["◐", "warn", `${prefix}${size}: moved to file / evicted.`, `Delivered, but 0/${asked} blocks recalled from chat memory without tools.${fromFile}`]
+            : harnessPartialRecallText(step, `${prefix}${size}`, asked, fromFile);
+
         let kind = "";
         if (step.outcome === "complete" && step.phase === "delivery") {
           kind = "delivered";
-          texts.complete = ["✓", "ok", `${size}: delivered whole.`, "Delivery check only: the result reached the model (through a file or a tool), with no memory test."];
+          texts.complete = ["✓", "ok", `${prefix}${size}: full copy read via file.`, "Confirmed intact through the harness's file/tool."];
         } else if (step.outcome === "complete" && asked) {
           kind = "context";
-          texts.complete = ["✓", "ok", `${size}: in context.`, `Every checkpoint matched, and without tools the model recalled all ${asked} blocks, the last one included.`];
+          texts.complete = ["✓", "ok", `${size}: whole in chat.`, `All segments matched and all ${asked}/${asked} random blocks recalled from chat memory.`];
         }
         const waiting = step.status === "recall"
-          ? ["○", "off", `${size}: arrived whole, memory check running…`, ""]
-          : ["○", "off", `${size}: waiting for the model…`, ""];
+          ? ["○", "off", `${prefix}${size}: memory check running…`, ""]
+          : ["○", "off", `${prefix}${size}: waiting for harness…`, ""];
         const [icon, tone, title, detail, presetKind] = texts[step.outcome] || waiting;
         if (presetKind) kind = presetKind;
         const context = step.context_suspect
-          ? ` About ${amount(step.chars_in_chat_before)} were already in this chat, so the context window may be the real limit. Test again in a new chat to be sure.`
+          ? ` (${amount(step.chars_in_chat_before)} already in chat — retry in a fresh chat if unsure.)`
           : "";
         return { icon, tone, title, detail: detail + context, kind };
       }
@@ -5676,120 +5952,413 @@
       function harnessVerdictBox(suite) {
         const verdict = suite.verdict || {};
         if (suite.status === "running") return null;
+        const meta = harnessBehaviorMeta(suite);
         const box = div("harness-test-verdict");
-        if (verdict.verdict === "fails_small") {
+        if (verdict.verdict === "fails_small" || !verdict.recommended_chunk_chars) {
           box.dataset.tone = "warn";
-          box.append(spanCls("", "Even the smallest probe didn't arrive, so size isn't the problem. Check that this harness shows tool results to the model."));
+          box.append(spanCls("", meta.story));
           return box;
         }
         const recommended = verdict.recommended_chunk_chars;
-        if (!recommended) {
-          box.dataset.tone = "warn";
-          box.append(spanCls("", "This test stopped before it had an answer. Test again to finish it."));
-          return box;
-        }
-        const profileNote = suite.content_profile === "transcript_markdown" ? "" : " Transport canary results don't set the safe chunk size.";
-        const deliveryCut = suite.steps.find((step) => step.phase === "delivery" && step.outcome === "truncated");
-        const unmeasured = deliveryCut && !["file", "no_file"].includes(deliveryCut.delivery);
-        const hardCut = deliveryCut && deliveryCut.delivery === "no_file";
-        const delivered = Number(verdict.largest_delivered_chars || 0);
+        const recLines = recommendedChunkLinesFor(recommended);
         const profile = suite.content_profile;
-        const deliveryNote = delivered > Number(verdict.largest_complete_chars || 0)
-          ? ` Through the harness's file, one tool call carries ${verdict.smallest_undelivered_chars ? "up to " : ""}${harnessAmount(delivered, profile)}${verdict.smallest_undelivered_chars ? "" : "+"}, but only what lands in context is read reliably.`
-          : hardCut ? ` One tool call carries about ${harnessAmount(deliveryCut.cut_at_chars, profile)} here; the harness keeps no file.`
-          : unmeasured ? " How much one call can carry wasn't measured: the model couldn't open the harness's file in that chat." : "";
-        box.append(spanCls("", `Use chunks up to ${harnessBoth(recommended, profile)} here (${harnessAmount(verdict.largest_complete_chars, profile)} verified in context, minus the 25% margin).${deliveryNote}${profileNote}`));
-        if (suite.content_profile === "transcript_markdown") {
+        const storyLine = document.createElement("div");
+        storyLine.textContent = meta.story;
+        const safeLine = document.createElement("div");
+        safeLine.innerHTML = `<strong>Safe chunk limit:</strong> <span class="settings-value-mono">${harnessBoth(recommended, profile)}</span> <span style="color:var(--muted)">(${harnessAmount(verdict.largest_complete_chars, profile)} verified in chat, minus 25% margin)</span>`;
+        box.append(storyLine, safeLine);
+
+        const foot = div("harness-test-verdict-foot");
+        if (profile === "transcript_markdown") {
+          const toggleLabel = document.createElement("label");
+          toggleLabel.className = "harness-include-toggle";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = suite.include_in_safe_chunk !== false;
+          checkbox.addEventListener("change", () => toggleHarnessSafeInclusion(suite.suite_id, checkbox.checked));
+          toggleLabel.append(checkbox, spanCls("", "Count in global Safe chunk size"));
+          foot.append(toggleLabel);
+        } else {
+          foot.append(spanCls("settings-footnote", "Canary profile run (does not set safe chunk size)."));
+        }
+
+        const actions = div("harness-test-row-actions");
+        const again = document.createElement("button");
+        again.type = "button";
+        again.className = "ghost settings-compact";
+        again.textContent = "Test again";
+        again.addEventListener("click", () => {
+          settingsDom.harnessTestLabel.value = suite.harness_label;
+          if (suite.test_session_id) {
+            state.harnessTest.selectedSessionId = suite.test_session_id;
+            settingsDom.harnessTestSessionSelect.value = suite.test_session_id;
+          }
+          startHarnessTest();
+        });
+        actions.append(again);
+
+        if (profile === "transcript_markdown") {
           const use = document.createElement("button");
           use.type = "button";
           use.className = "ghost settings-compact";
-          use.textContent = "Use";
+          use.textContent = "Use limit";
           use.setAttribute("aria-label", `Use ${recommended} characters from ${suite.harness_label}`);
-          use.addEventListener("click", () => selectTranscriptChunkRecommendation(recommended));
-          box.append(use);
+          use.addEventListener("click", () => selectTranscriptChunkRecommendation(recommended, recLines));
+          actions.append(use);
         }
+        foot.append(actions);
+        box.append(foot);
         return box;
       }
 
-      function renderHarnessTests() {
-        const tests = state.settings?.harness_tests || { suites: [], cleanup: { older_suites: 0, standalone_runs: 0, suites: 0 } };
-        const suites = tests.suites || [];
-        const finished = suites.filter((suite) => suite.status === "done").length;
-        setSettingsPill(settingsDom.probeVerifiedCount, suites.length ? `${finished} tested` : "", finished ? "ok" : "off");
-
-        const openLabels = new Set([...settingsDom.harnessTestList.querySelectorAll("details[open]")].map((node) => node.dataset.harness));
-        settingsDom.harnessTestList.replaceChildren();
-        if (!suites.length) {
-          settingsDom.harnessTestList.append(div("harness-test-empty", "No harness tested yet. Type its name above to get a prompt."));
+      function renderHarnessSessionSelect(sessions) {
+        const select = settingsDom.harnessTestSessionSelect;
+        const prev = state.harnessTest.selectedSessionId;
+        select.replaceChildren();
+        for (const sess of sessions) {
+          const opt = document.createElement("option");
+          opt.value = sess.test_session_id;
+          opt.textContent = sess.name;
+          select.append(opt);
         }
-        const active = state.harnessTest.active;
-        for (const suite of suites) {
-          const row = document.createElement("details");
-          row.className = "harness-test";
-          row.dataset.harness = suite.harness_label;
-          row.open = openLabels.has(suite.harness_label) || active?.suite_id === suite.suite_id;
-          const summary = document.createElement("summary");
-          const [pillText, pillTone] = harnessVerdictPill(suite);
+        const ungroupedOpt = document.createElement("option");
+        ungroupedOpt.value = "";
+        ungroupedOpt.textContent = sessions.length ? "Ungrouped" : "No session (quick test)";
+        select.append(ungroupedOpt);
+
+        const newOpt = document.createElement("option");
+        newOpt.value = "__new__";
+        newOpt.textContent = "+ New test session…";
+        select.append(newOpt);
+
+        if (prev === "__new__") {
+          select.value = "__new__";
+        } else if (prev !== null && [...select.options].some((o) => o.value === prev)) {
+          select.value = prev;
+        } else if (sessions.length) {
+          select.value = sessions[0].test_session_id;
+          state.harnessTest.selectedSessionId = sessions[0].test_session_id;
+        } else {
+          select.value = "";
+          state.harnessTest.selectedSessionId = "";
+        }
+        settingsDom.harnessTestNewSessionRow.hidden = select.value !== "__new__";
+      }
+
+      function onHarnessSessionSelectChange() {
+        const val = settingsDom.harnessTestSessionSelect.value;
+        state.harnessTest.selectedSessionId = val;
+        const isNew = val === "__new__";
+        settingsDom.harnessTestNewSessionRow.hidden = !isNew;
+        if (isNew) {
+          if (!settingsDom.harnessTestNewSessionName.value.trim()) {
+            settingsDom.harnessTestNewSessionName.value = defaultTestSessionName();
+          }
+          settingsDom.harnessTestNewSessionName.focus();
+          settingsDom.harnessTestNewSessionName.select();
+        }
+      }
+
+      async function createHarnessTestSession() {
+        const name = settingsDom.harnessTestNewSessionName.value.trim();
+        if (!name) {
+          settingsDom.harnessTestError.textContent = "Enter a name for the test session, for example December 2026.";
+          settingsDom.harnessTestNewSessionName.focus();
+          return;
+        }
+        settingsDom.harnessTestSessionCreate.disabled = true;
+        try {
+          const result = await api(`${HARNESS_TESTS_API}/sessions`, {
+            method: "POST",
+            body: JSON.stringify({ name }),
+          });
+          state.settings.harness_tests = result.harness_tests;
+          state.harnessTest.selectedSessionId = result.session.test_session_id;
+          settingsDom.harnessTestNewSessionName.value = "";
+          settingsDom.harnessTestError.textContent = "";
+          renderHarnessTests();
+          settingsDom.harnessTestLabel.focus();
+        } catch (error) {
+          settingsDom.harnessTestError.textContent = error.message;
+        } finally {
+          settingsDom.harnessTestSessionCreate.disabled = false;
+        }
+      }
+
+      function buildHarnessGroups(tests) {
+        const sessions = tests.sessions || [];
+        const allSuites = tests.all_suites || tests.suites || [];
+        const bySession = new Map();
+        for (const sess of sessions) bySession.set(sess.test_session_id, []);
+        const ungrouped = [];
+        for (const suite of allSuites) {
+          if (suite.test_session_id && bySession.has(suite.test_session_id)) {
+            bySession.get(suite.test_session_id).push(suite);
+          } else {
+            ungrouped.push(suite);
+          }
+        }
+        const groups = sessions.map((sess) => ({
+          id: sess.test_session_id,
+          name: sess.name,
+          created_at: sess.created_at,
+          isNamed: true,
+          suites: bySession.get(sess.test_session_id) || [],
+        }));
+        if (ungrouped.length) {
+          groups.push({
+            id: "ungrouped",
+            name: sessions.length ? "Ungrouped tests" : "Tested harnesses",
+            created_at: ungrouped[0]?.created_at || 0,
+            isNamed: false,
+            suites: ungrouped,
+          });
+        }
+        return groups;
+      }
+
+      function renderSuiteRow(suite, openIds, active) {
+        const row = document.createElement("details");
+        row.className = "harness-test" + (suite.include_in_safe_chunk === false ? " is-excluded" : "");
+        row.dataset.suiteId = suite.suite_id;
+        row.dataset.harness = suite.harness_label;
+        row.open = openIds.has(suite.suite_id) || active?.suite_id === suite.suite_id;
+
+        const summary = document.createElement("summary");
+        const main = div("harness-row-main");
+        const top = div("harness-row-top");
+        const meta = harnessBehaviorMeta(suite);
+
+        top.append(
+          spanCls("harness-test-name", suite.harness_label),
+          settingsPill(meta.label, meta.tone),
+        );
+        if (meta.unitTag) top.append(harnessTag(meta.unitTag[0], meta.unitTag[1], meta.unitTag[2]));
+        if (meta.noticeTag) top.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1], meta.noticeTag[2]));
+        if (suite.content_profile === "transport_canary") top.append(harnessTag("Canary", "muted"));
+        if (suite.include_in_safe_chunk === false) top.append(harnessTag("Excluded", "muted", "Not counted in Safe chunk size"));
+        top.append(spanCls("harness-row-numbers", meta.numbers));
+
+        main.append(top, renderHarnessBar(suite));
+        const trash = harnessTrashButton(`Delete ${suite.harness_label} test`, () => deleteSingleHarnessSuite(suite));
+        summary.append(main, trash);
+
+        const body = div("harness-test-body");
+        if (!suite.steps.length) {
+          body.append(div("harness-test-note", "No step reported yet. Paste the copied prompt into this harness."));
+        }
+        const verdictBox = harnessVerdictBox(suite);
+        if (verdictBox) body.append(verdictBox);
+
+        if (suite.steps.length) {
+          const stepsDisclosure = document.createElement("details");
+          stepsDisclosure.className = "harness-steps-details";
+          stepsDisclosure.open = suite.status === "running";
+          const stepsSummary = document.createElement("summary");
           const date = suite.created_at ? formatDate(new Date(suite.created_at * 1000).toISOString()) : "";
-          const steps = suite.steps.length;
-          summary.append(
-            spanCls("harness-test-name", suite.harness_label),
-            spanCls("harness-test-meta", `${date} · ${steps} step${steps === 1 ? "" : "s"}${suite.content_profile === "transport_canary" ? " · canary" : ""}`),
-            settingsPill(pillText, pillTone),
+          stepsSummary.textContent = `Probe log (${suite.steps.length} step${suite.steps.length === 1 ? "" : "s"}${date ? ` · ${date}` : ""})`;
+          const stepsList = div("harness-steps-list");
+          const phaseRank = (p) => (p === "token_check" ? 2 : p === "delivery" ? 1 : 0);
+          const orderedSteps = [...suite.steps].sort(
+            (a, b) => (phaseRank(a.phase) - phaseRank(b.phase)) || (a.target_chars - b.target_chars) || (a.step_index - b.step_index),
           );
-          const body = div("harness-test-body");
-          if (!suite.steps.length) body.append(div("harness-test-note", "No step yet. Paste the prompt into the harness."));
-          // Smallest size first reads as a ladder; the test order stays in each line's tooltip.
-          const bySize = [...suite.steps].sort((a, b) => (a.target_chars - b.target_chars) || (a.step_index - b.step_index));
-          for (const step of bySize) {
+          for (const step of orderedSteps) {
             const text = harnessStepText(step, suite.content_profile, suite.verdict?.verdict);
             const line = div("harness-test-step");
-            line.title = `Step ${step.step_index} of the test${step.phase === "delivery" ? " (delivery check)" : ""}`;
+            line.title = `Step #${step.step_index} in run order`;
             const icon = spanCls("harness-test-step-icon", text.icon);
             icon.dataset.tone = text.tone;
-            if (text.kind) {
-              icon.dataset.kind = text.kind;
-              icon.title = {
-                context: "In context: recalled from memory",
-                "context-file": "Recalled from memory, but the model reported a file",
-                delivered: "Delivered through a file or a tool",
-              }[text.kind];
-            }
+            if (text.kind) icon.dataset.kind = text.kind;
             icon.setAttribute("aria-hidden", "true");
             const copy = document.createElement("div");
             const title = document.createElement("strong");
             title.textContent = text.title;
             copy.append(title);
             if (text.detail) copy.append(" ", spanCls("", text.detail));
+            if (Array.isArray(step.segment_hits) && step.segment_hits.length > 5 && step.outcome !== "complete") {
+              const mini = div("harness-step-mini-bar");
+              for (const hit of step.segment_hits) {
+                const cell = document.createElement("i");
+                if (hit) cell.className = "is-hit";
+                mini.append(cell);
+              }
+              copy.append(mini);
+            }
             line.append(icon, copy);
-            body.append(line);
+            stepsList.append(line);
           }
-          const verdictBox = harnessVerdictBox(suite);
-          if (verdictBox) body.append(verdictBox);
-          const actions = div("harness-test-row-actions");
-          const again = document.createElement("button");
-          again.type = "button";
-          again.className = "ghost settings-compact";
-          again.textContent = "Test again";
-          again.addEventListener("click", () => { settingsDom.harnessTestLabel.value = suite.harness_label; startHarnessTest(); });
-          const remove = document.createElement("button");
-          remove.type = "button";
-          remove.className = "ghost settings-compact";
-          remove.textContent = "Delete";
-          remove.addEventListener("click", () => deleteHarnessTests(suite.harness_label));
-          actions.append(again, remove);
-          body.append(actions);
-          row.append(summary, body);
-          settingsDom.harnessTestList.append(row);
+          stepsDisclosure.append(stepsSummary, stepsList);
+          body.append(stepsDisclosure);
+        }
+
+        row.append(summary, body);
+        return row;
+      }
+
+      function buildBenchmarkMarkdown(group) {
+        const finished = group.suites
+          .filter((s) => s.status === "done" && s.content_profile === "transcript_markdown")
+          .sort((a, b) => (Number(b.verdict?.largest_complete_chars || 0) - Number(a.verdict?.largest_complete_chars || 0)));
+        const lines = [
+          `### MCP Tool Output Benchmark — ${group.name}`,
+          "",
+          "| Harness | Behavior | In Chat (Active Memory) | Max Delivery | Limit Unit | Overflow Signal |",
+          "| :--- | :--- | ---: | ---: | :--- | :--- |",
+        ];
+        for (const suite of finished) {
+          const v = suite.verdict || {};
+          const meta = harnessBehaviorMeta(suite);
+          const inChat = v.verdict === "no_limit" ? "250k+ chars" : `${harnessBoth(v.largest_complete_chars || 0, suite.content_profile)}`;
+          const maxDeliv = v.largest_delivered_chars && v.largest_delivered_chars > (v.largest_complete_chars || 0)
+            ? `${Number(v.largest_delivered_chars).toLocaleString()}${v.smallest_undelivered_chars ? "" : "+"} chars (via file)`
+            : v.verdict === "no_limit" ? "250k+ chars" : `${Number(v.smallest_failing_chars || v.largest_complete_chars || 0).toLocaleString()} chars`;
+          const unit = v.limit_unit === "tokens" ? "Tokens" : v.limit_unit === "chars" ? "Characters" : "—";
+          const signal = meta.noticeTag ? meta.noticeTag[0] : "—";
+          lines.push(`| **${suite.harness_label}** | ${meta.label} | ${inChat} | ${maxDeliv} | ${unit} | ${signal} |`);
+        }
+        return lines.join("\n");
+      }
+
+      function renderHarnessBenchmarkCard(groups) {
+        const wrap = settingsDom.harnessBenchmarkWrap;
+        const targetId = state.harnessTest.benchmarkSessionId;
+        const group = groups.find((g) => g.id === targetId);
+        const finished = group
+          ? group.suites
+            .filter((s) => s.status === "done")
+            .sort((a, b) => (Number(b.verdict?.largest_complete_chars || 0) - Number(a.verdict?.largest_complete_chars || 0)))
+          : [];
+        if (!group || !finished.length) {
+          wrap.hidden = true;
+          wrap.replaceChildren();
+          return;
+        }
+        wrap.hidden = false;
+        wrap.replaceChildren();
+
+        const frame = div("harness-benchmark-frame");
+        const head = div("harness-benchmark-head");
+        const headLeft = document.createElement("div");
+        headLeft.append(
+          div("harness-benchmark-eyebrow", "MCP Session Bridge · Tool Output X-Ray"),
+          Object.assign(document.createElement("h6"), { className: "harness-benchmark-title", textContent: group.name }),
+        );
+        const modeLabel = state.settings?.tool_output?.active_mode === "maximum_compatibility" ? "Max compatibility JSON" : "Optimized text mode";
+        head.append(headLeft, spanCls("harness-benchmark-sub", `${finished.length} harnesses · ${modeLabel}`));
+        frame.append(head);
+
+        const rows = div("harness-benchmark-rows");
+        for (const suite of finished) {
+          const meta = harnessBehaviorMeta(suite);
+          const item = div("harness-benchmark-row");
+          const top = div("harness-benchmark-row-top");
+          top.append(
+            spanCls("harness-benchmark-name", suite.harness_label),
+            settingsPill(meta.label, meta.tone),
+          );
+          if (meta.unitTag) top.append(harnessTag(meta.unitTag[0], meta.unitTag[1]));
+          if (meta.noticeTag) top.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1]));
+          top.append(spanCls("harness-benchmark-stats", meta.numbers));
+          item.append(top, renderHarnessBar(suite));
+          rows.append(item);
+        }
+        frame.append(rows);
+
+        const foot = div("harness-benchmark-foot");
+        foot.innerHTML = '<span><strong style="color:var(--ok)">■</strong> In chat &nbsp; <strong style="color:var(--accent-ink)">▨</strong> Saved in file &nbsp; <strong style="color:var(--warn)">□</strong> Cut off &nbsp; <strong style="color:var(--danger)">□</strong> Blocked</span><span style="font-family:\'Geist Mono\',monospace">0 → 250,000 chars scale</span>';
+        frame.append(foot);
+
+        const actions = div("harness-benchmark-actions");
+        const copyMd = document.createElement("button");
+        copyMd.type = "button";
+        copyMd.className = "ghost settings-compact";
+        copyMd.textContent = "Copy Markdown table";
+        copyMd.addEventListener("click", async () => {
+          const ok = await writeClipboard(buildBenchmarkMarkdown(group));
+          renderSettingsStatus(ok ? "Markdown benchmark table copied." : "Could not copy Markdown.", ok ? "ok" : "error");
+        });
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "ghost settings-compact";
+        close.textContent = "Close card";
+        close.addEventListener("click", () => {
+          state.harnessTest.benchmarkSessionId = null;
+          renderHarnessBenchmarkCard(groups);
+        });
+        actions.append(copyMd, close);
+        wrap.append(frame, actions);
+      }
+
+      function renderHarnessTests() {
+        const tests = state.settings?.harness_tests || { suites: [], all_suites: [], sessions: [], cleanup: {} };
+        const latestSuites = tests.suites || [];
+        const allSuites = tests.all_suites || latestSuites;
+        const sessions = tests.sessions || [];
+        const finished = latestSuites.filter((suite) => suite.status === "done").length;
+        setSettingsPill(settingsDom.probeVerifiedCount, latestSuites.length ? `${finished} tested` : "", finished ? "ok" : "off");
+
+        renderHarnessSessionSelect(sessions);
+
+        const openIds = new Set([...settingsDom.harnessTestList.querySelectorAll("details.harness-test[open]")].map((node) => node.dataset.suiteId));
+        settingsDom.harnessTestList.replaceChildren();
+        const groups = buildHarnessGroups(tests);
+        settingsDom.harnessLegend.hidden = !allSuites.length;
+        renderHarnessBenchmarkCard(groups);
+
+        if (!groups.length) {
+          settingsDom.harnessTestList.append(div("harness-test-empty", "No harness tested yet. Type a harness name above (or create a monthly session) to get a test prompt."));
+        }
+
+        const active = state.harnessTest.active;
+        for (const group of groups) {
+          const section = div("harness-session");
+          if (group.isNamed || sessions.length > 0 || group.suites.length > 1) {
+            const head = div("harness-session-head");
+            const date = group.created_at ? formatDate(new Date(group.created_at * 1000).toISOString()) : "";
+            head.append(
+              spanCls("harness-session-title", group.name),
+              spanCls("harness-session-meta", `${group.suites.length} test${group.suites.length === 1 ? "" : "s"}${date && group.isNamed ? ` · ${date}` : ""}`),
+            );
+            const headActions = div("harness-session-actions");
+            const doneCount = group.suites.filter((s) => s.status === "done").length;
+            if (doneCount >= 1) {
+              const cardBtn = document.createElement("button");
+              cardBtn.type = "button";
+              cardBtn.className = "ghost settings-compact";
+              cardBtn.textContent = state.harnessTest.benchmarkSessionId === group.id ? "Hide card" : "Benchmark card";
+              cardBtn.addEventListener("click", () => {
+                state.harnessTest.benchmarkSessionId = state.harnessTest.benchmarkSessionId === group.id ? null : group.id;
+                renderHarnessBenchmarkCard(groups);
+              });
+              headActions.append(cardBtn);
+            }
+            headActions.append(
+              harnessTrashButton(`Delete ${group.name}`, () => deleteHarnessSession(group)),
+            );
+            head.append(headActions);
+            section.append(head);
+          }
+
+          if (!group.suites.length) {
+            section.append(div("harness-session-empty", "Empty session — type a harness name above and click Get test prompt."));
+          } else {
+            for (const suite of group.suites) {
+              section.append(renderSuiteRow(suite, openIds, active));
+            }
+          }
+          settingsDom.harnessTestList.append(section);
         }
 
         const cleanup = tests.cleanup || {};
         const older = Number(cleanup.older_suites || 0) + Number(cleanup.standalone_runs || 0);
-        settingsDom.harnessTestCleanup.hidden = !suites.length && !older;
-        settingsDom.harnessTestCleanupMeta.textContent = older ? `${older} older result${older === 1 ? "" : "s"}` : "Only the latest test per harness is kept";
+        const anyData = allSuites.length > 0 || sessions.length > 0 || older > 0;
+        settingsDom.harnessTestCleanup.hidden = !anyData;
+        settingsDom.harnessTestCleanupMeta.textContent = sessions.length
+          ? `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${allSuites.length} test${allSuites.length === 1 ? "" : "s"}`
+          : older ? `${older} older result${older === 1 ? "" : "s"}` : `${allSuites.length} test${allSuites.length === 1 ? "" : "s"}`;
         settingsDom.harnessTestKeepLatest.hidden = !older;
-        renderHarnessTestActive(suites);
-        if (suites.some((suite) => suite.status === "running") && dom.aiSettingsDialog.open) startHarnessTestPolling();
+        renderHarnessTestActive(allSuites);
+        if (allSuites.some((suite) => suite.status === "running") && dom.aiSettingsDialog.open) startHarnessTestPolling();
         else stopHarnessTestPolling();
       }
 
@@ -5811,14 +6380,14 @@
         }
         settingsDom.harnessTestCopy.hidden = false;
         settingsDom.harnessTestActiveText.textContent = active.copied
-          ? `Prompt copied. Paste it into ${active.harness_label}, ideally in a new chat.`
-          : `Copy the prompt below and paste it into ${active.harness_label}, ideally in a new chat.`;
+          ? `Prompt copied. Paste it into ${active.harness_label}, ideally in a fresh chat.`
+          : `Copy the prompt below and paste it into ${active.harness_label}, ideally in a fresh chat.`;
         setSettingsPill(
           settingsDom.harnessTestActivePill,
-          suite && suite.steps.length ? `Step ${suite.steps.length} of up to ${HARNESS_TEST_MAX_STEPS}` : "Waiting for the harness",
+          suite && suite.steps.length ? `Step ${suite.steps.length} running` : "Waiting for harness",
           "accent",
         );
-        settingsDom.harnessTestProgressBar.style.width = `${Math.min(90, Math.round((reported / 5) * 100))}%`;
+        settingsDom.harnessTestProgressBar.style.width = `${Math.min(92, Math.round((reported / 4) * 100))}%`;
       }
 
       async function startHarnessTest() {
@@ -5834,13 +6403,27 @@
         const body = advanced
           ? { harness_label: label, mode: "advanced", content_profile: profile, start_chars: startChars }
           : { harness_label: label };
+
+        const selectedSession = settingsDom.harnessTestSessionSelect.value;
+        if (selectedSession === "__new__") {
+          const newName = settingsDom.harnessTestNewSessionName.value.trim() || defaultTestSessionName();
+          body.new_session_name = newName;
+        } else if (selectedSession) {
+          body.test_session_id = selectedSession;
+        }
+
         settingsDom.harnessTestStart.disabled = true;
         try {
           const result = await api(HARNESS_TESTS_API, { method: "POST", body: JSON.stringify(body) });
-          state.settings.harness_tests = result.harness_tests;
+          applyHarnessMutationResult(result);
+          if (result.suite?.test_session_id) {
+            state.harnessTest.selectedSessionId = result.suite.test_session_id;
+          }
+          settingsDom.harnessTestNewSessionName.value = "";
           state.harnessTest.active = { suite_id: result.suite.suite_id, prompt: result.prompt, harness_label: label, copied: false };
           state.harnessTest.active.copied = await writeClipboard(result.prompt);
           settingsDom.harnessTestLabel.value = "";
+          settingsDom.harnessTestError.textContent = "";
           renderHarnessTests();
           if (!state.harnessTest.active.copied) settingsDom.harnessTestActive.querySelector("details").open = true;
         } catch (error) {
@@ -5876,12 +6459,13 @@
       async function pollHarnessTests() {
         if (document.visibilityState !== "visible") return;
         try {
-          const before = (state.settings.harness_tests?.suites || []).filter((suite) => suite.status === "running").length;
+          const prevList = state.settings.harness_tests?.all_suites || state.settings.harness_tests?.suites || [];
+          const before = prevList.filter((suite) => suite.status === "running").length;
           const result = await api(HARNESS_TESTS_API);
           state.settings.harness_tests = result.harness_tests;
-          const after = result.harness_tests.suites.filter((suite) => suite.status === "running").length;
+          const nextList = result.harness_tests.all_suites || result.harness_tests.suites || [];
+          const after = nextList.filter((suite) => suite.status === "running").length;
           if (after < before) {
-            // A test just finished: the safe chunk size may have changed.
             const fresh = await api("/admin/api/settings");
             state.settings.transcript = fresh.settings.transcript;
             renderOutputProbeResults();
@@ -5892,7 +6476,67 @@
         }
       }
 
-      // Says exactly what "Keep latest per harness" removes and what stays.
+      function applyHarnessMutationResult(result) {
+        if (result.harness_tests) state.settings.harness_tests = result.harness_tests;
+        if (result.transcript) state.settings.transcript = result.transcript;
+        const allSuites = state.settings.harness_tests?.all_suites || state.settings.harness_tests?.suites || [];
+        const active = state.harnessTest.active;
+        if (active && !allSuites.some((suite) => suite.suite_id === active.suite_id)) {
+          state.harnessTest.active = null;
+        }
+        renderOutputProbeResults();
+        renderHarnessTests();
+      }
+
+      async function deleteSingleHarnessSuite(suite) {
+        try {
+          const result = await api(`${HARNESS_TESTS_API}/${encodeURIComponent(suite.suite_id)}`, { method: "DELETE" });
+          applyHarnessMutationResult(result);
+          renderSettingsStatus(`Deleted ${suite.harness_label} test.`, "ok");
+        } catch (error) {
+          renderSettingsStatus(error.message, "error");
+        }
+      }
+
+      async function deleteHarnessSession(group) {
+        if (group.suites.length > 0) {
+          const confirmed = await window.adminConfirmation.confirm({
+            title: group.isNamed ? `Delete session “${group.name}”?` : "Delete ungrouped tests?",
+            message: `Remove ${group.suites.length} test${group.suites.length === 1 ? "" : "s"} in ${group.name}?`,
+            detail: "Safe chunk size updates automatically from any remaining tests.",
+            confirmLabel: "Delete",
+            tone: "danger",
+          });
+          if (!confirmed) return;
+        }
+        try {
+          const target = group.isNamed ? group.id : "ungrouped";
+          const result = await api(`${HARNESS_TESTS_API}/sessions/${encodeURIComponent(target)}`, { method: "DELETE" });
+          if (state.harnessTest.selectedSessionId === group.id) state.harnessTest.selectedSessionId = null;
+          if (state.harnessTest.benchmarkSessionId === group.id) state.harnessTest.benchmarkSessionId = null;
+          applyHarnessMutationResult(result);
+          renderSettingsStatus(`${group.name} deleted.`, "ok");
+        } catch (error) {
+          renderSettingsStatus(error.message, "error");
+        }
+      }
+
+      async function toggleHarnessSafeInclusion(suiteId, include) {
+        try {
+          const result = await api(`${HARNESS_TESTS_API}/${encodeURIComponent(suiteId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ include_in_safe_chunk: include }),
+          });
+          applyHarnessMutationResult(result);
+          renderSettingsStatus(
+            include ? "Harness counted in Safe chunk size." : "Harness excluded from Safe chunk size.",
+            "ok",
+          );
+        } catch (error) {
+          renderSettingsStatus(error.message, "error");
+        }
+      }
+
       function harnessCleanupDetail(cleanup, suites) {
         const parts = [];
         const suitesOlder = Number(cleanup.older_suites || 0);
@@ -5909,63 +6553,52 @@
       async function cleanupHarnessTests(mode) {
         const cleanup = state.settings?.harness_tests?.cleanup || {};
         const older = Number(cleanup.older_suites || 0) + Number(cleanup.standalone_runs || 0);
+        const total = Number(cleanup.suites || 0) + Number(cleanup.standalone_runs || 0);
         const confirmed = await window.adminConfirmation.confirm(mode === "all" ? {
-          title: "Delete all harness tests?",
-          message: `Delete every harness test (${Number(cleanup.suites || 0) + Number(cleanup.standalone_runs || 0)} in all)?`,
-          detail: "The safe chunk size goes back to “No tested harness yet”. Your current chunk size setting stays as it is.",
-          confirmLabel: "Delete all",
+          title: "Clear all harness tests and sessions?",
+          message: `Delete every test session and result (${total} test${total === 1 ? "" : "s"})?`,
+          detail: "Gives you a completely clean slate. Your saved Max characters / Max lines settings stay untouched.",
+          confirmLabel: "Clear all",
           tone: "danger",
         } : {
-          title: "Delete older harness tests?",
+          title: "Delete older duplicate tests?",
           message: `Delete ${older} older result${older === 1 ? "" : "s"}?`,
           detail: harnessCleanupDetail(cleanup, state.settings?.harness_tests?.suites || []),
-          confirmLabel: "Delete older",
+          confirmLabel: "Keep latest only",
           tone: "danger",
         });
         if (!confirmed) return;
         try {
           const result = await api(`${HARNESS_TESTS_API}/cleanup`, { method: "POST", body: JSON.stringify({ mode }) });
-          await afterHarnessTestDelete(result);
-          renderSettingsStatus("Harness tests cleaned up.", "ok");
+          if (mode === "all") {
+            state.harnessTest.selectedSessionId = null;
+            state.harnessTest.benchmarkSessionId = null;
+          }
+          applyHarnessMutationResult(result);
+          renderSettingsStatus(mode === "all" ? "All harness tests cleared." : "Older duplicate tests removed.", "ok");
         } catch (error) {
           renderSettingsStatus(error.message, "error");
         }
       }
 
-      async function deleteHarnessTests(label) {
-        const confirmed = await window.adminConfirmation.confirm({
-          title: "Delete this harness?",
-          message: `Delete every test of ${label}?`,
-          detail: "Its recommendation disappears with it.",
-          confirmLabel: "Delete",
-          tone: "danger",
-        });
-        if (!confirmed) return;
-        try {
-          const result = await api(`${HARNESS_TESTS_API}?harness=${encodeURIComponent(label)}`, { method: "DELETE" });
-          await afterHarnessTestDelete(result);
-          renderSettingsStatus(`${label} deleted.`, "ok");
-        } catch (error) {
-          renderSettingsStatus(error.message, "error");
-        }
-      }
-
-      async function afterHarnessTestDelete(result) {
-        state.settings.harness_tests = result.harness_tests;
-        const active = state.harnessTest.active;
-        if (active && !result.harness_tests.suites.some((suite) => suite.suite_id === active.suite_id)) state.harnessTest.active = null;
-        const fresh = await api("/admin/api/settings");
-        state.settings.transcript = fresh.settings.transcript;
-        renderOutputProbeResults();
-        renderHarnessTests();
-      }
-
-      function selectTranscriptChunkRecommendation(value) {
+      function selectTranscriptChunkRecommendation(value, recommendedLines = 0) {
+        const lines = recommendedLines || recommendedChunkLinesFor(value);
         settingsDom.transcriptChunkMaxChars.value = value;
+        const currentLines = Number.parseInt(settingsDom.transcriptChunkMaxLines.value, 10) || 0;
+        const raisedLines = lines > currentLines;
+        if (raisedLines) {
+          settingsDom.transcriptChunkMaxLines.value = lines;
+        }
         state.settingsDirty.add("transcript");
         selectSettingsTab("transcript");
-        renderSettingsStatus("Recommendation filled in. Save to apply it.", "ok");
+        renderSettingsStatus(
+          raisedLines
+            ? `Filled in ${Number(value).toLocaleString()} chars and raised Max lines to ${Number(lines).toLocaleString()}. Save to apply.`
+            : `Filled in ${Number(value).toLocaleString()} chars. Save to apply.`,
+          "ok",
+        );
         settingsDom.probeSafeApply.hidden = true;
+        renderSettingsDirty();
       }
 
       function searchFormPayload() {

@@ -488,9 +488,34 @@ async def admin_api_cleanup_harness_tests(request: Request) -> Response:
     return await admin.api_cleanup_harness_tests(request)
 
 
+@mcp.custom_route("/admin/api/settings/harness-tests/sessions", methods=["POST"])
+async def admin_api_create_harness_test_session(request: Request) -> Response:
+    return await admin.api_create_harness_test_session(request)
+
+
+@mcp.custom_route("/admin/api/settings/harness-tests/sessions/{test_session_id}", methods=["PATCH"])
+async def admin_api_rename_harness_test_session(request: Request) -> Response:
+    return await admin.api_rename_harness_test_session(request)
+
+
+@mcp.custom_route("/admin/api/settings/harness-tests/sessions/{test_session_id}", methods=["DELETE"])
+async def admin_api_delete_harness_test_session(request: Request) -> Response:
+    return await admin.api_delete_harness_test_session(request)
+
+
 @mcp.custom_route("/admin/api/settings/harness-tests/{suite_id}", methods=["GET"])
 async def admin_api_harness_test(request: Request) -> Response:
     return await admin.api_harness_test(request)
+
+
+@mcp.custom_route("/admin/api/settings/harness-tests/{suite_id}", methods=["PATCH"])
+async def admin_api_update_harness_test(request: Request) -> Response:
+    return await admin.api_update_harness_test(request)
+
+
+@mcp.custom_route("/admin/api/settings/harness-tests/{suite_id}", methods=["DELETE"])
+async def admin_api_delete_single_harness_test(request: Request) -> Response:
+    return await admin.api_delete_single_harness_test(request)
 
 
 @mcp.custom_route("/admin/api/settings/tool-output", methods=["PUT"])
@@ -1087,8 +1112,15 @@ def _issue_output_probe(
 ) -> dict[str, Any]:
     """Build one probe payload, store its manifest, and return the tool result."""
     run_id = f"probe-{int(time.time())}-{secrets.token_hex(6)}"
+    step_profile = "transport_canary" if phase == "token_check" else content_profile
+    checkpoint_scheme = "xray" if suite is not None else "legacy"
     try:
-        probe = build_output_probe(run_id, target_chars, content_profile)
+        probe = build_output_probe(
+            run_id,
+            target_chars,
+            step_profile,
+            checkpoint_scheme=checkpoint_scheme,
+        )
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
     token = get_access_token()
@@ -1096,11 +1128,12 @@ def _issue_output_probe(
         "ok": True,
         "run_id": run_id,
         "harness_label": label,
-        "content_profile": content_profile,
+        "content_profile": step_profile,
         "target_chars": target_chars,
         "payload_char_count": probe["payload_char_count"],
         "block_count": probe["block_count"],
         "block_size": probe["block_size"],
+        "checkpoint_scheme": checkpoint_scheme,
         "tool_output_mode": ACTIVE_TOOL_OUTPUT_MODE,
         "server_result_json_chars": 0,
     }
@@ -1119,23 +1152,39 @@ def _issue_output_probe(
             "cumulative_chars": sum(int(run["target_chars"]) for run in previous) + target_chars,
             "phase": phase,
         }
-        result |= {
-            "suite_id": suite["suite_id"],
-            "step": suite_fields["step_index"],
-            "phase": phase,
-            "report_instructions": (
-                "Immediately call report_harness_probe with this suite_id. Pass every CHECKPOINT canary "
-                "you can actually see, plus the index and canary from the last block with a complete END "
-                "marker. Do not infer missing values. Then call next_harness_probe again."
-                if phase == "context"
-                else "Delivery check: this step measures how much one tool call can carry, not what fits "
+        if phase == "delivery":
+            instructions = (
+                "Delivery check: this step measures how much one tool call can carry, not what fits "
                 "in your context. If the harness saved the full result to a file or offers a tool to read "
                 "it, use that now and report the CHECKPOINT canaries and the last complete END block of "
                 "the full result. Otherwise report what you see. Never guess a canary. Pass delivery "
                 "\"file\" if you read it through a file or tool, \"no_file\" if the harness kept no full "
                 "copy, or \"file_unreachable\" if a copy exists but you cannot open it. Then call "
                 "next_harness_probe again."
-            ),
+            )
+        elif phase == "token_check":
+            instructions = (
+                "Token density check (inline only): DO NOT open any file or external tool. Immediately "
+                "call report_harness_probe with this suite_id, every CHECKPOINT canary (S01..S32) you can "
+                "actually see inline right now, the index and canary of the last block with a complete END "
+                "marker, and (if in your tool schema) saw_truncation_notice and saw_file_reference. "
+                "Do not infer missing values. Then call next_harness_probe again."
+            )
+        else:
+            instructions = (
+                "Inline X-ray check: DO NOT open any spilled/temp file or external tool in this step. "
+                "Immediately call report_harness_probe with this suite_id, every CHECKPOINT canary (S01..S32) "
+                "you can actually see inline right now, plus the index and canary from the last block with a "
+                "complete END marker (or 0 and \"\" if none), and (if in your tool schema) "
+                "saw_truncation_notice=true if the harness added a truncation notice and "
+                "saw_file_reference=true if it mentioned saving the rest to a file. "
+                "Do not infer missing values. Then call next_harness_probe again."
+            )
+        result |= {
+            "suite_id": suite["suite_id"],
+            "step": suite_fields["step_index"],
+            "phase": phase,
+            "report_instructions": instructions,
         }
     result["probe_payload"] = probe["payload"]
     for _ in range(4):
@@ -1192,11 +1241,22 @@ def _close_unfinished_suite_steps(suite: dict[str, Any]) -> None:
             store.finish_output_probe_recall(run["run_id"], outcome="spilled", recall_score=None)
 
 
+def _plan_suite_next_step(suite: dict[str, Any]) -> tuple[int, str] | None:
+    is_simple = suite.get("mode", "simple") == "simple"
+    return plan_next_step(
+        suite_steps(suite["steps"]),
+        start=suite["start_chars"],
+        suite_profile=suite["content_profile"],
+        enable_token_check=is_simple,
+        fast_jump=is_simple,
+    )
+
+
 def _continue_harness_suite(suite_id: str, answer: dict[str, Any]) -> dict[str, Any]:
     """Finish the suite when nothing is left, otherwise point the model to the next step."""
     suite = store.get_harness_probe_suite(suite_id)
     assert suite is not None
-    if plan_next_step(suite_steps(suite["steps"]), start=suite["start_chars"]) is None:
+    if _plan_suite_next_step(suite) is None:
         return answer | _finish_harness_suite(suite_id)
     return {"ok": True, "done": False, "suite_id": suite_id, **answer,
             "next": "Call next_harness_probe with the same suite_id."}
@@ -1213,7 +1273,7 @@ def next_harness_probe(suite_id: str) -> dict[str, Any]:
     _close_unfinished_suite_steps(suite)
     suite = store.get_harness_probe_suite(suite["suite_id"])
     assert suite is not None
-    planned = plan_next_step(suite_steps(suite["steps"]), start=suite["start_chars"])
+    planned = _plan_suite_next_step(suite)
     if planned is None:
         return _finish_harness_suite(suite["suite_id"])
     target, phase = planned
@@ -1230,8 +1290,10 @@ def report_harness_probe(
     last_complete_canary: str,
     harness_error: str = "",
     delivery: str = "unsure",
+    saw_truncation_notice: bool = False,
+    saw_file_reference: bool = False,
 ) -> dict[str, Any]:
-    """Report what reached you from the last next_harness_probe step. delivery: "context" if the payload is directly in your context, "file" if you read it through a file or another tool, "no_file" if part was cut and the harness kept no full copy, "file_unreachable" if a full copy exists but you cannot open it, "unsure" otherwise. If the call failed, pass the error text as harness_error and leave the canaries empty."""
+    """Report what reached you from the last next_harness_probe step. Pass every visible CHECKPOINT canary (S01..S32), last complete block index and canary, saw_truncation_notice=true if the harness showed a cut warning, saw_file_reference=true if the harness saved the output to a file/resource, and delivery ("context" | "file" | "no_file" | "file_unreachable" | "unsure"). If the call failed, pass the error text as harness_error and leave the canaries empty."""
     suite = store.get_harness_probe_suite(suite_id.strip())
     if suite is None:
         return {"ok": False, "error": f"Unknown harness test suite_id: {suite_id}"}
@@ -1248,11 +1310,17 @@ def report_harness_probe(
     resolved_delivery = delivery.strip().lower() if isinstance(delivery, str) else ""
     if resolved_delivery not in DELIVERY_REPORTS:
         resolved_delivery = "unsure"
+    resolved_file_ref = bool(saw_file_reference) or resolved_delivery in ("file", "file_unreachable")
+    resolved_notice = bool(saw_truncation_notice)
     error_text = harness_error.strip()[:500]
     run = store.get_output_probe_run(pending[-1]["run_id"])
     assert run is not None
     result_class: str | None = None
     matched: list[str] = []
+    segment_hits: list[bool] = []
+    head_chars: int | None = None
+    tail_chars: int | None = None
+    surviving_chars: int | None = None
     cut_at: int | None = None
     if not error_text or observed_checkpoint_canaries:
         try:
@@ -1266,14 +1334,21 @@ def report_harness_probe(
             return {"ok": False, "error": str(exc)}
         result_class = observation["result_class"]
         matched = observation["matched_checkpoints"]
+        segment_hits = observation["segment_hits"]
+        head_chars = observation["head_chars"]
+        tail_chars = observation["tail_chars"]
+        surviving_chars = observation["surviving_chars"]
         cut_at = cut_point_from_observation(
             run["blocks"], result_class, last_complete_block_index, observation["last_complete_valid"]
         )
     outcome = step_outcome(result_class, harness_error=error_text if not observed_checkpoint_canaries else "")
+    run_phase = run.get("phase") or "context"
+    if outcome == "complete" and run_phase == "token_check" and (resolved_delivery == "file" or bool(saw_file_reference)):
+        outcome = "spilled"
     # A whole delivery in the context phase still has to prove it is in context.
     recall_blocks = (
         pick_recall_blocks(run["blocks"])
-        if outcome == "complete" and (run.get("phase") or "context") == "context"
+        if outcome == "complete" and run_phase == "context"
         else []
     )
     store.report_output_probe_run(
@@ -1283,7 +1358,7 @@ def report_harness_probe(
         matched_checkpoints=matched,
         last_complete_block_index=last_complete_block_index,
         last_complete_canary=last_complete_canary,
-        noticed_truncation=outcome == "truncated",
+        noticed_truncation=resolved_notice or outcome == "truncated",
         notes="",
         outcome=None if recall_blocks else outcome,
         cut_at_chars=cut_at,
@@ -1291,6 +1366,12 @@ def report_harness_probe(
         status="recall" if recall_blocks else "reported",
         recall_blocks=recall_blocks,
         delivery=resolved_delivery,
+        segment_hits=segment_hits,
+        head_chars=head_chars,
+        tail_chars=tail_chars,
+        surviving_chars=surviving_chars,
+        saw_truncation_notice=resolved_notice,
+        saw_file_reference=resolved_file_ref,
     )
     if recall_blocks:
         labels = ", ".join(f"BLOCK={index:06d}" for index in recall_blocks)
@@ -1330,7 +1411,11 @@ def answer_recall_check(suite_id: str, canaries: list[str]) -> dict[str, Any]:
     score = sum(hits)
     # A model that read the result through a file can recall it from that read, not because the
     # harness put it in context; only a clean "context" report with full recall proves the size.
-    outcome = "complete" if all(hits) and run.get("delivery") != "file" else "spilled"
+    outcome = (
+        "complete"
+        if all(hits) and run.get("delivery") != "file" and not bool(run.get("saw_file_reference"))
+        else "spilled"
+    )
     store.finish_output_probe_recall(run["run_id"], outcome=outcome, recall_score=score, recall_hits=hits)
     return _continue_harness_suite(
         suite["suite_id"],
@@ -1376,6 +1461,11 @@ def submit_output_probe_observation(
         last_complete_canary=last_complete_canary,
         noticed_truncation=noticed_truncation,
         notes=resolved_notes,
+        segment_hits=observation["segment_hits"],
+        head_chars=observation["head_chars"],
+        tail_chars=observation["tail_chars"],
+        surviving_chars=observation["surviving_chars"],
+        saw_truncation_notice=noticed_truncation,
     )
     if saved is None:
         saved = store.get_output_probe_run(run["run_id"])

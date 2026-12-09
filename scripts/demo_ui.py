@@ -22,9 +22,13 @@ sys.path.insert(0, str(ROOT))
 
 from app.security import password_hash  # noqa: E402
 from app.output_probe import (  # noqa: E402
+    CHARS_PER_TOKEN,
     build_output_probe,
+    classify_probe_observation,
+    cut_point_from_observation,
     pick_recall_blocks,
     plan_next_step,
+    step_outcome,
     suite_steps,
     suite_verdict,
 )
@@ -444,50 +448,122 @@ def build_database() -> tuple[int, int]:
     return len(SESSIONS), exchange_count
 
 
-# (label, delivered chars, how a bigger result fails, chars shown in context before the rest goes
-#  to a file, leave last step open, hours ago)
+# Realistic Lab behaviors for Settings > MCP > Harness limits demo:
 HARNESS_TESTS = [
-    ("chatgpt.com", 98_400, "truncated", None, 0, 3),
-    ("claude.ai", 10_000_000, "truncated", None, 0, 30),
-    ("gemini.google.com", 12_999, "rejected", None, 0, 80),
-    ("grok.com", 10_000_000, "truncated", 20_000, 0, 6),
-    ("codex-cli", 200_000, "rejected", None, 1, 0),
+    {
+        "label": "codex-cli",
+        "mode": "full",
+        "limit": 10_000_000,
+        "unit": "chars",
+        "notice": False,
+        "include": True,
+        "hours_ago": 1,
+    },
+    {
+        "label": "claude.ai",
+        "mode": "tail_cut",
+        "limit": 25_000,  # 25k tokens (~100k prose chars, ~37.5k canary chars)
+        "unit": "tokens",
+        "notice": True,
+        "include": True,
+        "hours_ago": 2,
+    },
+    {
+        "label": "Claude Desktop",
+        "mode": "spill_file",
+        "inline_limit": 50_000,
+        "preview_chars": 800,
+        "file_limit": 10_000_000,
+        "unit": "chars",
+        "notice": False,
+        "include": True,
+        "hours_ago": 3,
+    },
+    {
+        "label": "chatgpt.com",
+        "mode": "middle_cut",
+        "head_keep": 22_000,
+        "tail_keep": 21_000,
+        "unit": "chars",
+        "notice": False,
+        "include": True,
+        "hours_ago": 4,
+    },
+    {
+        "label": "grok.com",
+        "mode": "spill_file",
+        "inline_limit": 18_800,
+        "preview_chars": 18_800,
+        "file_limit": 10_000_000,
+        "unit": "chars",
+        "notice": False,
+        "include": True,
+        "hours_ago": 5,
+    },
+    {
+        "label": "strict-connector",
+        "mode": "reject",
+        "limit": 13_500,
+        "unit": "chars",
+        "notice": False,
+        "include": False,  # guest test excluded from Safe chunk size
+        "hours_ago": 6,
+    },
 ]
 
 
 def seed_harness_tests(store: Store, clock: dict[str, float], real_now: float) -> None:
-    """Simulated adaptive harness tests, so Settings > Harness limits has something to show."""
-    for label, limit, failure, context_limit, leave_open, hours_ago in HARNESS_TESTS:
-        clock["now"] = real_now - hours_ago * 3600
-        suite_id = f"suite-demo-{label.replace('.', '-')}"
+    """Seed a realistic monthly X-ray benchmark session showcasing each Lab's harness design."""
+    clock["now"] = real_now - 7 * 3600
+    session_id = "tsess-demo-2026-12"
+    store.create_harness_probe_session(
+        test_session_id=session_id,
+        name="December 2026",
+        created_by="demo",
+    )
+
+    for spec in reversed(HARNESS_TESTS):
+        label = str(spec["label"])
+        clock["now"] = real_now - int(spec["hours_ago"]) * 3600
+        suite_id = f"suite-demo-{label.lower().replace('.', '-').replace(' ', '-')}"
         suite = store.create_harness_probe_suite(
             {
                 "suite_id": suite_id,
                 "harness_label": label,
                 "content_profile": "transcript_markdown",
                 "start_chars": 32_000,
+                "test_session_id": session_id,
+                "include_in_safe_chunk": bool(spec["include"]),
                 "created_by": "demo",
             }
         )
         cumulative = 0
-        while (planned := plan_next_step(suite_steps(suite["steps"]))) is not None:
+        while (
+            planned := plan_next_step(
+                suite_steps(suite["steps"]),
+                enable_token_check=True,
+                fast_jump=True,
+            )
+        ) is not None:
             target, phase = planned
-            clock["now"] += 40
-            run_id = f"probe-demo-{label}-{len(suite['steps']) + 1}"
-            probe = build_output_probe(run_id, target, "transcript_markdown")
+            step_profile = "transport_canary" if phase == "token_check" else "transcript_markdown"
+            clock["now"] += 35
+            run_id = f"probe-demo-{suite_id}-{len(suite['steps']) + 1}"
+            probe = build_output_probe(run_id, target, step_profile, checkpoint_scheme="xray")
+            blocks = probe["blocks"]
             cumulative += target
             store.create_output_probe_run(
                 {
                     "run_id": run_id,
                     "harness_label": label,
-                    "content_profile": "transcript_markdown",
+                    "content_profile": step_profile,
                     "target_chars": target,
                     "payload_char_count": target,
-                    "server_result_json_chars": target + 600,
+                    "server_result_json_chars": target + 620,
                     "block_count": probe["block_count"],
                     "block_size": probe["block_size"],
                     "tool_output_mode": "optimized",
-                    "blocks": probe["blocks"],
+                    "blocks": blocks,
                     "created_by": "demo",
                     "suite_id": suite_id,
                     "step_index": len(suite["steps"]) + 1,
@@ -495,44 +571,126 @@ def seed_harness_tests(store: Store, clock: dict[str, float], real_now: float) -
                     "phase": phase,
                 }
             )
-            if leave_open and target > limit:
-                break
-            outcome = "complete" if target <= limit else failure
-            recall = pick_recall_blocks(probe["blocks"]) if outcome == "complete" and phase == "context" else []
-            in_context = context_limit is None or target <= context_limit
-            by_index = {b["index"]: b for b in probe["blocks"]}
-            hits = [
-                context_limit is None or by_index[i]["offset"] + by_index[i]["char_count"] <= context_limit
-                for i in recall
-            ]
-            visible = [b for b in probe["blocks"] if b["offset"] + b["char_count"] <= limit]
-            cut = visible[-1]["offset"] + visible[-1]["char_count"] if outcome == "truncated" else None
-            store.report_output_probe_run(
-                run_id,
-                result_class={"complete": "complete", "truncated": "tail_truncated"}.get(outcome),
-                observed_canaries=[],
-                matched_checkpoints=["FIRST", "Q1", "MID", "Q3", "FINAL"] if outcome == "complete" else [],
-                last_complete_block_index=visible[-1]["index"] if visible else 0,
-                last_complete_canary="",
-                noticed_truncation=outcome == "truncated",
-                notes="",
-                outcome=None if recall else outcome,
-                cut_at_chars=cut,
-                harness_error="Tool result is too large to display" if outcome == "rejected" else "",
-                status="recall" if recall else "reported",
-                recall_blocks=recall,
-                delivery="context" if in_context else "file",
+
+            ratio = CHARS_PER_TOKEN[step_profile]
+            mode = spec["mode"]
+            char_cap = (
+                int(spec["limit"] * ratio)
+                if spec.get("unit") == "tokens" and "limit" in spec
+                else int(spec.get("limit", 10_000_000))
             )
-            if recall:
-                store.finish_output_probe_recall(
+
+            harness_error = ""
+            delivery = "context"
+            saw_notice = False
+            saw_file = False
+            visible_blocks: list[dict] = []
+            last_idx = 0
+            last_canary = ""
+
+            if mode == "reject" and target > char_cap:
+                harness_error = "Tool result exceeds maximum allowed payload size"
+            elif mode == "middle_cut":
+                keep_h = int(spec["head_keep"])
+                keep_t = int(spec["tail_keep"])
+                if target <= keep_h + keep_t:
+                    visible_blocks = blocks
+                else:
+                    visible_blocks = [
+                        b for b in blocks
+                        if (b["offset"] + b["char_count"] <= keep_h) or (b["offset"] >= target - keep_t)
+                    ]
+                last_idx = blocks[-1]["index"]
+                last_canary = blocks[-1]["canary"]
+            elif mode == "spill_file":
+                inline_cap = int(spec["inline_limit"])
+                if phase == "delivery":
+                    visible_blocks = [b for b in blocks if b["offset"] + b["char_count"] <= int(spec["file_limit"])]
+                    delivery = "file"
+                    saw_file = True
+                elif target <= inline_cap:
+                    visible_blocks = blocks
+                else:
+                    preview = int(spec["preview_chars"])
+                    visible_blocks = [b for b in blocks if b["offset"] + b["char_count"] <= preview]
+                    saw_file = True
+                    if not visible_blocks:
+                        # Header + start of block 1 shown
+                        visible_blocks = [blocks[0]]
+                        last_idx = 0
+                        last_canary = ""
+                    else:
+                        last_idx = visible_blocks[-1]["index"]
+                        last_canary = visible_blocks[-1]["canary"]
+                if visible_blocks and (target <= inline_cap or phase == "delivery"):
+                    last_idx = visible_blocks[-1]["index"]
+                    last_canary = visible_blocks[-1]["canary"]
+            else:
+                # full or tail_cut
+                if target <= char_cap:
+                    visible_blocks = blocks
+                else:
+                    visible_blocks = [b for b in blocks if b["offset"] + b["char_count"] <= char_cap]
+                    saw_notice = bool(spec.get("notice"))
+                    delivery = "no_file"
+                if visible_blocks:
+                    last_idx = visible_blocks[-1]["index"]
+                    last_canary = visible_blocks[-1]["canary"]
+
+            if harness_error:
+                store.report_output_probe_run(
                     run_id,
-                    outcome="complete" if all(hits) else "spilled",
-                    recall_score=sum(hits),
-                    recall_hits=hits,
+                    result_class=None,
+                    observed_canaries=[],
+                    matched_checkpoints=[],
+                    last_complete_block_index=0,
+                    last_complete_canary="",
+                    noticed_truncation=False,
+                    notes="",
+                    outcome="rejected",
+                    cut_at_chars=None,
+                    harness_error=harness_error,
+                    status="reported",
                 )
+            else:
+                canaries = [b["canary"] for b in visible_blocks if b["checkpoint_labels"]]
+                obs = classify_probe_observation(blocks, canaries, last_idx, last_canary)
+                cut_at = cut_point_from_observation(
+                    blocks, obs["result_class"], last_idx, obs["last_complete_valid"]
+                )
+                outcome = step_outcome(obs["result_class"])
+                recall = pick_recall_blocks(blocks) if outcome == "complete" and phase == "context" else []
+                store.report_output_probe_run(
+                    run_id,
+                    result_class=obs["result_class"],
+                    observed_canaries=canaries,
+                    matched_checkpoints=obs["matched_checkpoints"],
+                    last_complete_block_index=last_idx,
+                    last_complete_canary=last_canary,
+                    noticed_truncation=saw_notice or outcome == "truncated",
+                    notes="",
+                    outcome=None if recall else outcome,
+                    cut_at_chars=cut_at,
+                    status="recall" if recall else "reported",
+                    recall_blocks=recall,
+                    delivery=delivery,
+                    segment_hits=obs["segment_hits"],
+                    head_chars=obs["head_chars"],
+                    tail_chars=obs["tail_chars"],
+                    surviving_chars=obs["surviving_chars"],
+                    saw_truncation_notice=saw_notice,
+                    saw_file_reference=saw_file,
+                )
+                if recall:
+                    hits = [True] * len(recall)
+                    store.finish_output_probe_recall(
+                        run_id,
+                        outcome="complete",
+                        recall_score=len(hits),
+                        recall_hits=hits,
+                    )
             suite = store.get_harness_probe_suite(suite_id)
-        else:
-            store.finish_harness_probe_suite(suite_id, suite_verdict(suite_steps(suite["steps"])))
+        store.finish_harness_probe_suite(suite_id, suite_verdict(suite_steps(suite["steps"])))
 
 
 def serve(port: int) -> None:

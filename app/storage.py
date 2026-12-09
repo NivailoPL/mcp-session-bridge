@@ -475,6 +475,17 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 CREATE INDEX IF NOT EXISTS idx_harness_probe_suites_label
                     ON harness_probe_suites(harness_label, created_at DESC);
 
+                CREATE TABLE IF NOT EXISTS harness_probe_sessions (
+                    test_session_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_harness_probe_sessions_created
+                    ON harness_probe_sessions(created_at DESC, test_session_id DESC);
+
                 CREATE TABLE IF NOT EXISTS session_groups (
                     group_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -695,8 +706,23 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 ("recall_score", "INTEGER"),
                 ("recall_hits_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("delivery", "TEXT NOT NULL DEFAULT ''"),
+                ("segment_hits_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("head_chars", "INTEGER"),
+                ("tail_chars", "INTEGER"),
+                ("surviving_chars", "INTEGER"),
+                ("saw_truncation_notice", "INTEGER NOT NULL DEFAULT 0"),
+                ("saw_file_reference", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 self._ensure_column(conn, "output_probe_runs", column, declaration)
+            for column, declaration in (
+                ("test_session_id", "TEXT"),
+                ("include_in_safe_chunk", "INTEGER NOT NULL DEFAULT 1"),
+            ):
+                self._ensure_column(conn, "harness_probe_suites", column, declaration)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_harness_probe_suites_session "
+                "ON harness_probe_suites(test_session_id, created_at DESC)"
+            )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_output_probe_runs_suite "
                 "ON output_probe_runs(suite_id, step_index)"
@@ -1247,7 +1273,9 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     last_complete_block_index, NULL AS last_complete_canary,
                     noticed_truncation, notes, created_by, created_at, reported_at,
                     suite_id, step_index, outcome, cut_at_chars, harness_error, cumulative_chars,
-                    phase, recall_blocks_json, recall_score, recall_hits_json, delivery
+                    phase, recall_blocks_json, recall_score, recall_hits_json, delivery,
+                    segment_hits_json, head_chars, tail_chars, surviving_chars,
+                    saw_truncation_notice, saw_file_reference
                 FROM output_probe_runs
                 ORDER BY created_at DESC, run_id DESC
                 LIMIT ?
@@ -1273,6 +1301,12 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
         status: str = "reported",
         recall_blocks: list[int] | None = None,
         delivery: str = "",
+        segment_hits: list[bool] | None = None,
+        head_chars: int | None = None,
+        tail_chars: int | None = None,
+        surviving_chars: int | None = None,
+        saw_truncation_notice: bool = False,
+        saw_file_reference: bool = False,
     ) -> dict[str, Any] | None:
         reported_at = int(time.time())
         with self._lock, self._connect() as conn:
@@ -1283,7 +1317,9 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     matched_checkpoints_json = ?, last_complete_block_index = ?,
                     last_complete_canary = ?, noticed_truncation = ?, notes = ?, reported_at = ?,
                     outcome = ?, cut_at_chars = ?, harness_error = ?,
-                    recall_blocks_json = ?, delivery = ?
+                    recall_blocks_json = ?, delivery = ?,
+                    segment_hits_json = ?, head_chars = ?, tail_chars = ?, surviving_chars = ?,
+                    saw_truncation_notice = ?, saw_file_reference = ?
                 WHERE run_id = ? AND status = 'pending'
                 """,
                 (
@@ -1301,6 +1337,12 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     harness_error,
                     json.dumps(recall_blocks or [], separators=(",", ":")),
                     delivery,
+                    json.dumps([bool(v) for v in (segment_hits or [])], separators=(",", ":")),
+                    head_chars,
+                    tail_chars,
+                    surviving_chars,
+                    int(bool(saw_truncation_notice)),
+                    int(bool(saw_file_reference)),
                     run_id,
                 ),
             )
@@ -1332,13 +1374,29 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
 
     def create_harness_probe_suite(self, suite: dict[str, Any], *, keep_per_harness: int = 5) -> dict[str, Any]:
         now = int(time.time())
+        test_session_id = suite.get("test_session_id") or None
         with self._lock, self._connect() as conn:
+            if "include_in_safe_chunk" in suite and suite["include_in_safe_chunk"] is not None:
+                include_in_safe = int(bool(suite["include_in_safe_chunk"]))
+            else:
+                prior = conn.execute(
+                    """
+                    SELECT include_in_safe_chunk FROM harness_probe_suites
+                    WHERE harness_label = ?
+                    ORDER BY created_at DESC, suite_id DESC
+                    LIMIT 1
+                    """,
+                    (suite["harness_label"],),
+                ).fetchone()
+                include_in_safe = int(prior["include_in_safe_chunk"]) if prior is not None else 1
+
             conn.execute(
                 """
                 INSERT INTO harness_probe_suites (
                     suite_id, harness_label, content_profile, mode, start_chars,
+                    test_session_id, include_in_safe_chunk,
                     status, created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)
                 """,
                 (
                     suite["suite_id"],
@@ -1346,21 +1404,28 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     suite["content_profile"],
                     suite.get("mode", "simple"),
                     suite["start_chars"],
+                    test_session_id,
+                    include_in_safe,
                     suite["created_by"],
                     now,
                     now,
                 ),
             )
+            if test_session_id:
+                conn.execute(
+                    "UPDATE harness_probe_sessions SET updated_at = ? WHERE test_session_id = ?",
+                    (now, test_session_id),
+                )
             stale = [
                 row["suite_id"]
                 for row in conn.execute(
                     """
                     SELECT suite_id FROM harness_probe_suites
-                    WHERE harness_label = ?
+                    WHERE harness_label = ? AND COALESCE(test_session_id, '') = COALESCE(?, '')
                     ORDER BY created_at DESC, suite_id DESC
                     LIMIT -1 OFFSET ?
                     """,
-                    (suite["harness_label"], keep_per_harness),
+                    (suite["harness_label"], test_session_id, keep_per_harness),
                 )
             ]
             self._delete_harness_probe_suites(conn, stale)
@@ -1418,6 +1483,116 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             ]
         return [suite for suite in (self.get_harness_probe_suite(suite_id) for suite_id in ids) if suite]
 
+    def list_all_harness_probe_suites(self, limit: int = 200) -> list[dict[str, Any]]:
+        """All stored suites (newest first) with steps, for test-session grouping and recommendations."""
+        safe_limit = max(1, min(int(limit), 500))
+        with self._lock, self._connect() as conn:
+            ids = [
+                row["suite_id"]
+                for row in conn.execute(
+                    """
+                    SELECT suite_id FROM harness_probe_suites
+                    ORDER BY created_at DESC, suite_id DESC
+                    LIMIT ?
+                    """,
+                    (safe_limit,),
+                )
+            ]
+        return [suite for suite in (self.get_harness_probe_suite(suite_id) for suite_id in ids) if suite]
+
+    def create_harness_probe_session(
+        self,
+        *,
+        test_session_id: str,
+        name: str,
+        created_by: str,
+    ) -> dict[str, Any]:
+        now = int(time.time())
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO harness_probe_sessions (
+                    test_session_id, name, created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (test_session_id, name, created_by, now, now),
+            )
+        saved = self.get_harness_probe_session(test_session_id)
+        if saved is None:
+            raise RuntimeError("harness probe session was not persisted")
+        return saved
+
+    def get_harness_probe_session(self, test_session_id: str) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM harness_probe_sessions WHERE test_session_id = ?",
+                (test_session_id,),
+            ).fetchone()
+        return _harness_probe_session_row(row) if row else None
+
+    def list_harness_probe_sessions(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM harness_probe_sessions ORDER BY created_at DESC, test_session_id DESC"
+            ).fetchall()
+        return [_harness_probe_session_row(row) for row in rows]
+
+    def rename_harness_probe_session(self, test_session_id: str, name: str) -> dict[str, Any] | None:
+        now = int(time.time())
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE harness_probe_sessions SET name = ?, updated_at = ? WHERE test_session_id = ?",
+                (name, now, test_session_id),
+            )
+        if cursor.rowcount == 0:
+            return None
+        return self.get_harness_probe_session(test_session_id)
+
+    def delete_harness_probe_session(self, test_session_id: str) -> dict[str, int]:
+        """Delete one named test session (or 'ungrouped' when test_session_id == '') and all suites inside it."""
+        with self._lock, self._connect() as conn:
+            if not test_session_id:
+                suite_ids = [
+                    row["suite_id"]
+                    for row in conn.execute(
+                        "SELECT suite_id FROM harness_probe_suites WHERE test_session_id IS NULL OR test_session_id = ''"
+                    )
+                ]
+                deleted_suites = self._delete_harness_probe_suites(conn, suite_ids)
+                return {"sessions": 0, "suites": deleted_suites}
+            suite_ids = [
+                row["suite_id"]
+                for row in conn.execute(
+                    "SELECT suite_id FROM harness_probe_suites WHERE test_session_id = ?",
+                    (test_session_id,),
+                )
+            ]
+            deleted_suites = self._delete_harness_probe_suites(conn, suite_ids)
+            cursor = conn.execute(
+                "DELETE FROM harness_probe_sessions WHERE test_session_id = ?",
+                (test_session_id,),
+            )
+        return {"sessions": cursor.rowcount, "suites": deleted_suites}
+
+    def delete_single_harness_probe_suite(self, suite_id: str) -> int:
+        with self._lock, self._connect() as conn:
+            return self._delete_harness_probe_suites(conn, [suite_id])
+
+    def set_harness_safe_chunk_inclusion(self, suite_id: str, include: bool) -> dict[str, Any] | None:
+        """Toggle whether this harness counts toward the global Safe chunk size."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT harness_label FROM harness_probe_suites WHERE suite_id = ?",
+                (suite_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE harness_probe_suites SET include_in_safe_chunk = ? WHERE harness_label = ?",
+                (1 if include else 0, row["harness_label"]),
+            )
+        return self.get_harness_probe_suite(suite_id)
+
     def count_harness_probe_cleanup(self) -> dict[str, int]:
         """What the cleanup buttons would delete: older suites and standalone probe runs."""
         with self._lock, self._connect() as conn:
@@ -1468,9 +1643,23 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 doomed.append(row["suite_id"])
             suites = self._delete_harness_probe_suites(conn, doomed)
             standalone = 0
+            sessions_deleted = 0
             if harness_label is None:
                 cursor = conn.execute("DELETE FROM output_probe_runs WHERE suite_id IS NULL")
                 standalone = cursor.rowcount
+                if not keep_latest:
+                    sessions_deleted = conn.execute("DELETE FROM harness_probe_sessions").rowcount
+                else:
+                    # Prune empty sessions when keeping only latest per harness
+                    sessions_deleted = conn.execute(
+                        """
+                        DELETE FROM harness_probe_sessions
+                        WHERE test_session_id NOT IN (
+                            SELECT DISTINCT test_session_id FROM harness_probe_suites
+                            WHERE test_session_id IS NOT NULL
+                        )
+                        """
+                    ).rowcount
         return {"suites": suites, "standalone_runs": standalone}
 
     @staticmethod
@@ -3825,19 +4014,38 @@ def _output_probe_row(row: sqlite3.Row) -> dict[str, Any]:
         "recall_score": row["recall_score"],
         "recall_hits": json.loads(row["recall_hits_json"] or "[]"),
         "delivery": row["delivery"],
+        "segment_hits": json.loads(row["segment_hits_json"] or "[]") if "segment_hits_json" in row.keys() else [],
+        "head_chars": row["head_chars"] if "head_chars" in row.keys() else None,
+        "tail_chars": row["tail_chars"] if "tail_chars" in row.keys() else None,
+        "surviving_chars": row["surviving_chars"] if "surviving_chars" in row.keys() else None,
+        "saw_truncation_notice": bool(row["saw_truncation_notice"]) if "saw_truncation_notice" in row.keys() else False,
+        "saw_file_reference": bool(row["saw_file_reference"]) if "saw_file_reference" in row.keys() else False,
     }
 
 
 def _harness_probe_suite_row(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
     return {
         "suite_id": row["suite_id"],
         "harness_label": row["harness_label"],
         "content_profile": row["content_profile"],
         "mode": row["mode"],
         "start_chars": row["start_chars"],
+        "test_session_id": row["test_session_id"] if "test_session_id" in keys else None,
+        "include_in_safe_chunk": bool(row["include_in_safe_chunk"]) if "include_in_safe_chunk" in keys else True,
         "status": row["status"],
         "verdict": row["verdict"],
         "verdict_detail": json.loads(row["verdict_json"]),
+        "created_by": row["created_by"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _harness_probe_session_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "test_session_id": row["test_session_id"],
+        "name": row["name"],
         "created_by": row["created_by"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],

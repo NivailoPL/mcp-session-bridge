@@ -54,7 +54,7 @@ def _model_report(
 
 def _run(main: ModuleType, suite_id: str, report: Callable[[dict[str, Any]], dict[str, Any]]) -> tuple[list[int], dict[str, Any]]:
     sizes: list[int] = []
-    for _ in range(10):
+    for _ in range(15):
         step = main.next_harness_probe(suite_id)
         if step.get("done"):
             return sizes, step
@@ -72,15 +72,15 @@ def test_suite_finds_a_silent_cut_through_the_mcp_tools(load_main) -> None:
 
     sizes, done = _run(main, suite_id, lambda step: _model_report(main, step, 98_400, truncates=True))
 
-    # The cut also gets one delivery check at the ceiling, which is cut at the same place.
-    assert sizes == [32_000, 64_000, 128_000, 92_000, 250_000]
+    # Fast X-ray jump (32k -> 128k), confirm at 92k, delivery check at 250k, and token-density check at 78k.
+    assert sizes == [32_000, 128_000, 92_000, 250_000, 78_000]
     assert done["verdict"] == "truncates"
+    assert done["limit_unit"] == "chars"
     assert done["largest_complete_chars"] == 92_000
     assert 97_000 <= done["smallest_failing_chars"] <= 98_400
     suite = main.store.get_harness_probe_suite(suite_id)
     assert suite["status"] == "done"
-    assert [run["outcome"] for run in suite["steps"]] == ["complete", "complete", "truncated", "complete", "truncated"]
-    assert [run["cumulative_chars"] for run in suite["steps"]] == [32_000, 96_000, 224_000, 316_000, 566_000]
+    assert [run["outcome"] for run in suite["steps"]] == ["complete", "truncated", "complete", "truncated", "complete"]
     assert done["largest_delivered_chars"] == 92_000
 
 
@@ -90,8 +90,9 @@ def test_suite_walks_down_on_rejections_and_keeps_the_error_text(load_main) -> N
 
     sizes, done = _run(main, suite_id, lambda step: _model_report(main, step, 12_999, truncates=False))
 
-    assert sizes == [32_000, 16_000, 8_000, 12_000, 14_000]
+    assert sizes == [32_000, 16_000, 8_000, 12_000, 14_000, 10_000]
     assert done["verdict"] == "rejects"
+    assert done["limit_unit"] == "chars"
     first = main.store.get_harness_probe_suite(suite_id)["steps"][0]
     assert first["outcome"] == "rejected"
     assert first["harness_error"] == "Tool result too large"
@@ -128,7 +129,7 @@ def test_finished_suite_keeps_answering_done(load_main) -> None:
 
     assert again["done"] is True
     assert again["verdict"] == "no_limit"
-    assert len(main.store.get_harness_probe_suite(suite_id)["steps"]) == 4
+    assert len(main.store.get_harness_probe_suite(suite_id)["steps"]) == 3
 
 
 def test_creating_a_suite_keeps_only_the_newest_five_per_harness(load_main) -> None:
@@ -223,9 +224,9 @@ def test_context_suspect_marks_failures_after_a_large_cumulative_payload(load_ma
 
     steps = client.get(f"{BASE}/{suite_id}").json()["suite"]["steps"]
 
-    # 224k chars were already in the chat before the 250k step was rejected.
-    assert [(item["target_chars"], item["context_suspect"]) for item in steps][:4] == [
-        (32_000, False), (64_000, False), (128_000, False), (250_000, True),
+    # 160k chars were already in the chat (32k + 128k) before the 250k step was rejected.
+    assert [(item["target_chars"], item["context_suspect"]) for item in steps][:3] == [
+        (32_000, False), (128_000, False), (250_000, True),
     ]
 
 
@@ -304,17 +305,18 @@ def test_suite_finds_the_context_limit_and_then_the_delivery_limit(load_main) ->
         lambda step: _model_report(main, step, 10_000_000, truncates=True, context_limit=70_000),
     )
 
-    assert sizes == [32_000, 64_000, 128_000, 96_000, 80_000, 72_000, 68_000, 250_000]
+    assert sizes == [32_000, 128_000, 80_000, 56_000, 68_000, 74_000, 250_000, 57_000]
     assert done["verdict"] == "context_then_file"
-    assert (done["largest_complete_chars"], done["smallest_failing_chars"]) == (68_000, 72_000)
+    assert (done["largest_complete_chars"], done["smallest_failing_chars"]) == (68_000, 74_000)
     assert done["recommended_chunk_chars"] == 51_000
     assert done["largest_delivered_chars"] == 250_000
+    assert done["limit_unit"] == "chars"
     steps = main.store.get_harness_probe_suite(suite_id)["steps"]
-    assert [run["phase"] for run in steps] == ["context"] * 7 + ["delivery"]
-    assert [run["outcome"] for run in steps[:3]] == ["complete", "complete", "spilled"]
-    assert steps[2]["delivery"] == "file" and steps[2]["recall_score"] == 0
+    assert [run["phase"] for run in steps] == ["context"] * 6 + ["delivery", "token_check"]
+    assert [run["outcome"] for run in steps[:2]] == ["complete", "spilled"]
+    assert steps[1]["delivery"] == "file" and steps[1]["recall_score"] == 0
     assert steps[0]["recall_score"] == 3 and len(steps[0]["recall_blocks"]) == 3
-    assert steps[-1]["recall_blocks"] == []
+    assert steps[-2]["recall_blocks"] == []
 
 
 def test_skipped_memory_check_counts_as_spilled(load_main) -> None:
@@ -376,12 +378,12 @@ def test_cut_preview_gets_a_delivery_check_that_reads_the_file(load_main) -> Non
         lambda step: _model_report(main, step, 20_000, truncates=True, file_limit=10_000_000),
     )
 
-    assert sizes[0] == 32_000 and sizes[-1] == 250_000
+    assert sizes[0] == 32_000 and 250_000 in sizes
     assert done["verdict"] == "context_then_file"
     assert done["largest_complete_chars"] < 20_000
     assert done["largest_delivered_chars"] == 250_000
-    last = main.store.get_harness_probe_suite(suite_id)["steps"][-1]
-    assert (last["phase"], last["outcome"]) == ("delivery", "complete")
+    delivery_steps = [s for s in main.store.get_harness_probe_suite(suite_id)["steps"] if s["phase"] == "delivery"]
+    assert len(delivery_steps) == 1 and delivery_steps[0]["outcome"] == "complete"
 
 
 def test_delivery_step_tells_the_model_to_use_the_file(load_main) -> None:
@@ -421,9 +423,9 @@ def test_context_warning_skips_delivery_steps(load_main, admin_client) -> None:
 
     steps = client.get(f"{BASE}/{suite_id}").json()["suite"]["steps"]
 
-    assert steps[-1]["phase"] == "delivery"
-    assert steps[-1]["chars_in_chat_before"] > 150_000
-    assert steps[-1]["context_suspect"] is False
+    delivery_step = [s for s in steps if s["phase"] == "delivery"][0]
+    assert delivery_step["chars_in_chat_before"] > 150_000
+    assert delivery_step["context_suspect"] is False
 
 
 def test_full_recall_after_reading_a_file_does_not_prove_context(load_main) -> None:
@@ -475,9 +477,9 @@ def test_harness_that_switches_to_a_file_above_a_threshold(load_main) -> None:
 
     sizes, done = _run(main, suite_id, report)
 
-    assert sizes == [32_000, 64_000, 48_000, 56_000, 52_000, 250_000]
+    assert sizes == [32_000, 128_000, 80_000, 56_000, 44_000, 50_000, 53_000, 250_000, 42_000]
     assert done["verdict"] == "context_then_file"
-    assert done["largest_complete_chars"] == 48_000
+    assert done["largest_complete_chars"] == 50_000
     assert done["largest_delivered_chars"] == 250_000
 
 
@@ -497,3 +499,124 @@ def test_old_header_only_misreads_are_read_as_cuts(load_main, admin_client) -> N
     first = client.get(f"{BASE}/{suite_id}").json()["suite"]["steps"][0]
 
     assert (first["outcome"], first["cut_at_chars"]) == ("truncated", blocks[0]["offset"])
+
+
+def test_xray_measures_middle_out_cut_in_one_shot_and_builds_sandwich_bar(load_main) -> None:
+    main = load_main()
+    suite_id = _start_suite(main, "chatgpt.com")
+
+    def middle_cut_report(step: dict[str, Any]) -> dict[str, Any]:
+        blocks = main.store.get_output_probe_run(step["run_id"])["blocks"]
+        target = step["payload_char_count"]
+        head_keep, tail_keep = 22_000, 21_000
+        if target <= head_keep + tail_keep:
+            visible = blocks
+        else:
+            visible = [
+                b for b in blocks
+                if (b["offset"] + b["char_count"] <= head_keep) or (b["offset"] >= target - tail_keep)
+            ]
+        canaries = [b["canary"] for b in visible if b["checkpoint_labels"]]
+        reported = main.report_harness_probe(
+            suite_id, canaries, blocks[-1]["index"], blocks[-1]["canary"], delivery="context"
+        )
+        if "recall_check" in reported:
+            by_idx = {b["index"]: b["canary"] for b in blocks}
+            return main.answer_recall_check(suite_id, [by_idx[i] for i in reported["recall_check"]["blocks"]])
+        return reported
+
+    sizes, done = _run(main, suite_id, middle_cut_report)
+
+    # 32k passes -> 128k measures ~43k surviving directly from the 32-segment grid -> jumps straight to ~40k!
+    assert sizes[:3] == [32_000, 128_000, 40_000]
+    assert done["verdict"] == "drops_middle"
+    assert done["limit_unit"] == "chars"
+    assert done["transparency"] == "silent"
+    bar = done["bar"]
+    assert len(bar["slots"]) == 32
+    assert bar["slots"][0] == "chat" and bar["slots"][-1] == "chat"
+    assert "cut" in bar["slots"][5:-5]
+    assert 18_000 <= bar["head_chars"] <= 26_000
+    assert 17_000 <= bar["tail_chars"] <= 25_000
+
+
+def test_token_density_check_distinguishes_token_limits_from_char_limits(load_main) -> None:
+    main = load_main()
+    suite_id = _start_suite(main, "claude.ai")
+
+    def token_limited_report(step: dict[str, Any]) -> dict[str, Any]:
+        # 25,000-token cap: ~100,000 prose chars (4.0 chars/tok), ~37,500 canary chars (1.5 chars/tok).
+        ratio = 1.5 if step["content_profile"] == "transport_canary" else 4.0
+        char_cap = int(25_000 * ratio)
+        blocks = main.store.get_output_probe_run(step["run_id"])["blocks"]
+        visible = [b for b in blocks if b["offset"] + b["char_count"] <= char_cap]
+        canaries = [b["canary"] for b in visible if b["checkpoint_labels"]]
+        reported = main.report_harness_probe(
+            suite_id,
+            canaries,
+            visible[-1]["index"],
+            visible[-1]["canary"],
+            delivery="no_file" if step["payload_char_count"] > char_cap else "context",
+            saw_truncation_notice=step["payload_char_count"] > char_cap,
+        )
+        if "recall_check" in reported:
+            by_idx = {b["index"]: b["canary"] for b in blocks}
+            return main.answer_recall_check(suite_id, [by_idx[i] for i in reported["recall_check"]["blocks"]])
+        return reported
+
+    _, done = _run(main, suite_id, token_limited_report)
+
+    assert done["verdict"] == "truncates"
+    assert done["limit_unit"] == "tokens"
+    assert done["transparency"] == "with_notice"
+
+
+def test_safe_chunk_uses_verified_context_limit_and_respects_exclusion_and_sessions(load_main, admin_client) -> None:
+    main = load_main()
+    client, csrf = admin_client(main)
+    headers = {"x-csrf-token": csrf}
+
+    # Create a named monthly session
+    sess_resp = client.post(f"{BASE}/sessions", json={"name": "December 2026"}, headers=headers)
+    assert sess_resp.status_code == 200
+    session_id = sess_resp.json()["session"]["test_session_id"]
+
+    # Grok spills above 20k in chat, but delivers 250k via file (result_class='complete' on 250k delivery step!)
+    grok_suite = client.post(
+        BASE, json={"harness_label": "grok.com", "test_session_id": session_id}, headers=headers
+    ).json()["suite"]["suite_id"]
+    _run(main, grok_suite, lambda step: _model_report(main, step, 20_000, truncates=True, file_limit=10_000_000))
+
+    # Strict guest harness rejects above 12,999 chars
+    guest_suite = client.post(
+        BASE, json={"harness_label": "guest-harness", "test_session_id": session_id}, headers=headers
+    ).json()["suite"]["suite_id"]
+    _run(main, guest_suite, lambda step: _model_report(main, step, 12_999, truncates=False))
+
+    # Initially guest-harness is the weakest (12k -> 9k safe chunk)
+    settings_1 = client.get("/admin/api/settings").json()["settings"]["transcript"]
+    assert settings_1["safe_chunk"]["harness_label"] == "guest-harness"
+    assert settings_1["safe_chunk"]["recommended_chunk_chars"] == 9_000
+
+    # Exclude guest-harness -> Safe chunk size must come from Grok's ~18k in-chat limit (~13-14k), NEVER 250k!
+    patched = client.patch(
+        f"{BASE}/{guest_suite}", json={"include_in_safe_chunk": False}, headers=headers
+    )
+    assert patched.status_code == 200
+    safe_2 = patched.json()["transcript"]["safe_chunk"]
+    assert safe_2["harness_label"] == "grok.com"
+    assert 12_000 <= safe_2["recommended_chunk_chars"] <= 15_000
+    assert safe_2["recommended_chunk_lines"] >= 300
+
+    # Trash single suite
+    deleted_one = client.delete(f"{BASE}/{guest_suite}", headers=headers)
+    assert deleted_one.status_code == 200
+    remaining_ids = [s["suite_id"] for s in deleted_one.json()["harness_tests"]["all_suites"]]
+    assert guest_suite not in remaining_ids and grok_suite in remaining_ids
+
+    # Trash entire monthly session
+    deleted_sess = client.delete(f"{BASE}/sessions/{session_id}", headers=headers)
+    assert deleted_sess.status_code == 200
+    assert deleted_sess.json()["harness_tests"]["all_suites"] == []
+    assert deleted_sess.json()["harness_tests"]["sessions"] == []
+    assert deleted_sess.json()["transcript"]["safe_chunk"] is None

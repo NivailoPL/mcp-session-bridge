@@ -69,13 +69,14 @@ from app.image_files import (
     validate_image_isolated,
 )
 from app.output_probe import (
+    CHARS_PER_TOKEN,
+    ESTIMATED_CHARS_PER_LINE,
     MAX_PROBE_TARGET_CHARS,
     MAX_TRANSCRIPT_CHUNK_CHARS,
     MAX_TRANSCRIPT_CHUNK_LINES,
     MIN_PROBE_TARGET_CHARS,
     MIN_TRANSCRIPT_CHUNK_CHARS,
     MIN_TRANSCRIPT_CHUNK_LINES,
-    CHARS_PER_TOKEN,
     PROBE_PROFILES,
     PROBE_SAFETY_MARGIN,
     SUITE_START_CHARS,
@@ -85,6 +86,7 @@ from app.output_probe import (
     probe_recommendations,
     public_harness_suite,
     public_probe_run,
+    recommended_chunk_lines,
     safe_chunk_recommendation,
     transcript_chunk_limits,
     validate_transcript_chunk_limits,
@@ -555,10 +557,29 @@ class AdminHandlers:
             suite_spec = _harness_suite_spec(payload)
         except ValueError as exc:
             return self._json_error(str(exc), status_code=400)
+        username = str(session.get("username") or "owner")
+        test_session_id = suite_spec.get("test_session_id")
+        new_session_name = _normalize_harness_label(payload.get("new_session_name"))
+        if new_session_name:
+            if len(new_session_name) > 80:
+                return self._json_error("Session name must be 80 characters or fewer", status_code=400)
+            test_session_id = f"tsess-{int(time.time())}-{token_urlsafe(5).replace('-', 'x').replace('_', 'y').lower()}"
+            await asyncio.to_thread(
+                self.store.create_harness_probe_session,
+                test_session_id=test_session_id,
+                name=new_session_name,
+                created_by=username,
+            )
+            suite_spec["test_session_id"] = test_session_id
+        elif test_session_id:
+            existing_session = await asyncio.to_thread(self.store.get_harness_probe_session, test_session_id)
+            if existing_session is None:
+                return self._json_error("Test session not found.", status_code=404)
+
         suite_id = f"suite-{int(time.time())}-{token_urlsafe(6).replace('-', 'x').replace('_', 'y').lower()}"
         suite = await asyncio.to_thread(
             self.store.create_harness_probe_suite,
-            {**suite_spec, "suite_id": suite_id, "created_by": str(session.get("username") or "owner")},
+            {**suite_spec, "suite_id": suite_id, "created_by": username},
         )
         return JSONResponse(
             {
@@ -566,6 +587,117 @@ class AdminHandlers:
                 "suite": public_harness_suite(suite, now=int(time.time())),
                 "prompt": harness_test_prompt(suite_id),
                 "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
+            },
+            headers=self._no_store_headers(),
+        )
+
+    async def api_create_harness_test_session(self, request: Request) -> Response:
+        session, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        name = _normalize_harness_label(payload.get("name"))
+        if not name:
+            return self._json_error("Enter a test session name, for example December 2026.", status_code=400)
+        if len(name) > 80:
+            return self._json_error("Session name must be 80 characters or fewer.", status_code=400)
+        test_session_id = f"tsess-{int(time.time())}-{token_urlsafe(5).replace('-', 'x').replace('_', 'y').lower()}"
+        created = await asyncio.to_thread(
+            self.store.create_harness_probe_session,
+            test_session_id=test_session_id,
+            name=name,
+            created_by=str(session.get("username") or "owner"),
+        )
+        return JSONResponse(
+            {
+                "ok": True,
+                "session": created,
+                "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+            },
+            headers=self._no_store_headers(),
+        )
+
+    async def api_rename_harness_test_session(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        name = _normalize_harness_label(payload.get("name"))
+        if not name or len(name) > 80:
+            return self._json_error("Session name must be between 1 and 80 characters.", status_code=400)
+        test_session_id = str(request.path_params.get("test_session_id", "")).strip()
+        updated = await asyncio.to_thread(self.store.rename_harness_probe_session, test_session_id, name)
+        if updated is None:
+            return self._json_error("Test session not found.", status_code=404)
+        return JSONResponse(
+            {
+                "ok": True,
+                "session": updated,
+                "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+            },
+            headers=self._no_store_headers(),
+        )
+
+    async def api_delete_harness_test_session(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        raw_id = str(request.path_params.get("test_session_id", "")).strip()
+        target_id = "" if raw_id == "ungrouped" else raw_id
+        deleted = await asyncio.to_thread(self.store.delete_harness_probe_session, target_id)
+        return JSONResponse(
+            {
+                "ok": True,
+                "deleted": deleted,
+                "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
+            },
+            headers=self._no_store_headers(),
+        )
+
+    async def api_update_harness_test(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        suite_id = str(request.path_params.get("suite_id", "")).strip()
+        include = payload.get("include_in_safe_chunk")
+        if not isinstance(include, bool):
+            return self._json_error("include_in_safe_chunk must be a boolean.", status_code=400)
+        updated = await asyncio.to_thread(self.store.set_harness_safe_chunk_inclusion, suite_id, include)
+        if updated is None:
+            return self._json_error("Harness test not found.", status_code=404)
+        return JSONResponse(
+            {
+                "ok": True,
+                "suite": public_harness_suite(updated, now=int(time.time())),
+                "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
+            },
+            headers=self._no_store_headers(),
+        )
+
+    async def api_delete_single_harness_test(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        suite_id = str(request.path_params.get("suite_id", "")).strip()
+        deleted = await asyncio.to_thread(self.store.delete_single_harness_probe_suite, suite_id)
+        if not deleted:
+            return self._json_error("Harness test not found.", status_code=404)
+        return JSONResponse(
+            {
+                "ok": True,
+                "deleted": {"suites": deleted},
+                "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
             },
             headers=self._no_store_headers(),
         )
@@ -588,6 +720,7 @@ class AdminHandlers:
                 "ok": True,
                 "deleted": deleted,
                 "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
             },
             headers=self._no_store_headers(),
         )
@@ -605,6 +738,7 @@ class AdminHandlers:
                 "ok": True,
                 "deleted": deleted,
                 "harness_tests": await asyncio.to_thread(self._harness_tests_payload),
+                "transcript": await asyncio.to_thread(self._transcript_settings_payload),
             },
             headers=self._no_store_headers(),
         )
@@ -616,10 +750,16 @@ class AdminHandlers:
                 public_harness_suite(suite, now=now)
                 for suite in self.store.list_latest_harness_probe_suites()
             ],
+            "all_suites": [
+                public_harness_suite(suite, now=now)
+                for suite in self.store.list_all_harness_probe_suites()
+            ],
+            "sessions": self.store.list_harness_probe_sessions(),
             "cleanup": self.store.count_harness_probe_cleanup(),
             "start_chars": SUITE_START_CHARS,
             "content_profiles": sorted(PROBE_PROFILES),
             "chars_per_token": CHARS_PER_TOKEN,
+            "estimated_chars_per_line": ESTIMATED_CHARS_PER_LINE,
         }
 
     async def api_update_tool_output_settings(self, request: Request) -> Response:
@@ -1978,16 +2118,6 @@ class AdminHandlers:
             or self.store.get_app_setting(AI_RENAME_MODEL_SETTING)
             or AI_RENAME_DEFAULT_MODEL
         )
-        chunk_max_chars, chunk_max_lines = transcript_chunk_limits(
-            self.store,
-            self.settings.transcript_chunk_max_chars,
-            self.settings.transcript_chunk_max_lines,
-        )
-        output_probe_runs = self.store.list_output_probe_runs(limit=50)
-        recommendations = probe_recommendations(
-            output_probe_runs,
-            tool_output_mode=self.active_tool_output_mode,
-        )
         tool_output = self._tool_output_settings_payload()
         return {
             "general": {
@@ -2006,23 +2136,46 @@ class AdminHandlers:
             "index": self.search.index_status(),
             "search_schedule": self._search_schedule_payload(),
             "tool_output": tool_output,
-            "transcript": {
-                "chunk_max_chars": chunk_max_chars,
-                "chunk_max_lines": chunk_max_lines,
-                "default_chunk_max_chars": self.settings.transcript_chunk_max_chars,
-                "default_chunk_max_lines": self.settings.transcript_chunk_max_lines,
-                "min_chunk_max_chars": MIN_TRANSCRIPT_CHUNK_CHARS,
-                "max_chunk_max_chars": MAX_TRANSCRIPT_CHUNK_CHARS,
-                "min_chunk_max_lines": MIN_TRANSCRIPT_CHUNK_LINES,
-                "max_chunk_max_lines": MAX_TRANSCRIPT_CHUNK_LINES,
-                "min_probe_target_chars": MIN_PROBE_TARGET_CHARS,
-                "max_probe_target_chars": MAX_PROBE_TARGET_CHARS,
-                "safety_margin_percent": round(PROBE_SAFETY_MARGIN * 100),
-                "runs": [public_probe_run(run) for run in output_probe_runs],
-                "recommendations": recommendations,
-                "safe_chunk": safe_chunk_recommendation(recommendations),
-            },
+            "transcript": self._transcript_settings_payload(),
             "harness_tests": self._harness_tests_payload(),
+        }
+
+    def _transcript_settings_payload(self) -> dict[str, Any]:
+        chunk_max_chars, chunk_max_lines = transcript_chunk_limits(
+            self.store,
+            self.settings.transcript_chunk_max_chars,
+            self.settings.transcript_chunk_max_lines,
+        )
+        output_probe_runs = self.store.list_output_probe_runs(limit=100)
+        all_suites = self.store.list_all_harness_probe_suites()
+        recommendations = probe_recommendations(
+            output_probe_runs,
+            tool_output_mode=self.active_tool_output_mode,
+            suites=all_suites,
+        )
+        safe = safe_chunk_recommendation(recommendations)
+        if safe is not None:
+            safe = {
+                **safe,
+                "recommended_chunk_lines": recommended_chunk_lines(
+                    int(safe["recommended_chunk_chars"]), chunk_max_lines
+                ),
+            }
+        return {
+            "chunk_max_chars": chunk_max_chars,
+            "chunk_max_lines": chunk_max_lines,
+            "default_chunk_max_chars": self.settings.transcript_chunk_max_chars,
+            "default_chunk_max_lines": self.settings.transcript_chunk_max_lines,
+            "min_chunk_max_chars": MIN_TRANSCRIPT_CHUNK_CHARS,
+            "max_chunk_max_chars": MAX_TRANSCRIPT_CHUNK_CHARS,
+            "min_chunk_max_lines": MIN_TRANSCRIPT_CHUNK_LINES,
+            "max_chunk_max_lines": MAX_TRANSCRIPT_CHUNK_LINES,
+            "min_probe_target_chars": MIN_PROBE_TARGET_CHARS,
+            "max_probe_target_chars": MAX_PROBE_TARGET_CHARS,
+            "safety_margin_percent": round(PROBE_SAFETY_MARGIN * 100),
+            "runs": [public_probe_run(run) for run in output_probe_runs],
+            "recommendations": recommendations,
+            "safe_chunk": safe,
         }
 
     def _tool_output_settings_payload(self) -> dict[str, Any]:
@@ -2363,12 +2516,21 @@ def _harness_suite_spec(payload: dict[str, Any]) -> dict[str, Any]:
     mode = payload.get("mode", "simple")
     if mode not in ("simple", "advanced"):
         raise ValueError('mode must be "simple" or "advanced"')
+    raw_session_id = payload.get("test_session_id")
+    test_session_id = str(raw_session_id).strip() if isinstance(raw_session_id, str) and raw_session_id.strip() else None
+    include = payload.get("include_in_safe_chunk")
+    if include is not None and not isinstance(include, bool):
+        raise ValueError("include_in_safe_chunk must be a boolean")
+    extra: dict[str, Any] = {"test_session_id": test_session_id}
+    if include is not None:
+        extra["include_in_safe_chunk"] = include
     if mode == "simple":
         return {
             "harness_label": label,
             "mode": mode,
             "content_profile": "transcript_markdown",
             "start_chars": SUITE_START_CHARS,
+            **extra,
         }
     profile = payload.get("content_profile", "transcript_markdown")
     if profile not in PROBE_PROFILES:
@@ -2380,7 +2542,7 @@ def _harness_suite_spec(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             f"start_chars must be an integer between {MIN_PROBE_TARGET_CHARS} and {MAX_PROBE_TARGET_CHARS}"
         )
-    return {"harness_label": label, "mode": mode, "content_profile": profile, "start_chars": start}
+    return {"harness_label": label, "mode": mode, "content_profile": profile, "start_chars": start, **extra}
 
 
 async def _json_body(request: Request, allow_empty: bool = False) -> tuple[dict[str, Any], JSONResponse | None]:
