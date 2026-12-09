@@ -273,7 +273,7 @@ def test_safe_chunk_ignores_transport_canary_results(load_main, admin_client) ->
 
     assert len(transcript["recommendations"]) == 2
     assert transcript["safe_chunk"]["content_profile"] == "transcript_markdown"
-    assert transcript["safe_chunk"]["recommended_chunk_chars"] == 30_000
+    assert transcript["safe_chunk"]["recommended_chunk_chars"] == 32_000
 
 
 def test_run_output_probe_refuses_a_suite_id_as_harness_label(load_main) -> None:
@@ -308,7 +308,8 @@ def test_suite_finds_the_context_limit_and_then_the_delivery_limit(load_main) ->
     assert sizes == [32_000, 128_000, 80_000, 56_000, 68_000, 74_000, 250_000, 57_000]
     assert done["verdict"] == "context_then_file"
     assert (done["largest_complete_chars"], done["smallest_failing_chars"]) == (68_000, 74_000)
-    assert done["recommended_chunk_chars"] == 51_000
+    assert done["recommended_chunk_chars"] == 61_000
+    assert done["safety_margin_percent"] == 10
     assert done["largest_delivered_chars"] == 250_000
     assert done["limit_unit"] == "chars"
     steps = main.store.get_harness_probe_suite(suite_id)["steps"]
@@ -569,6 +570,7 @@ def test_token_density_check_distinguishes_token_limits_from_char_limits(load_ma
 
     assert done["verdict"] == "truncates"
     assert done["limit_unit"] == "tokens"
+    assert done["safety_margin_percent"] == 20
     assert done["transparency"] == "with_notice"
 
 
@@ -594,19 +596,19 @@ def test_safe_chunk_uses_verified_context_limit_and_respects_exclusion_and_sessi
     ).json()["suite"]["suite_id"]
     _run(main, guest_suite, lambda step: _model_report(main, step, 12_999, truncates=False))
 
-    # Initially guest-harness is the weakest (12k -> 9k safe chunk)
+    # Initially guest-harness is the weakest (12k char-limited -> 10k safe chunk with 10% margin)
     settings_1 = client.get("/admin/api/settings").json()["settings"]["transcript"]
     assert settings_1["safe_chunk"]["harness_label"] == "guest-harness"
-    assert settings_1["safe_chunk"]["recommended_chunk_chars"] == 9_000
+    assert settings_1["safe_chunk"]["recommended_chunk_chars"] == 10_000
 
-    # Exclude guest-harness -> Safe chunk size must come from Grok's ~18k in-chat limit (~13-14k), NEVER 250k!
+    # Exclude guest-harness -> Safe chunk size must come from Grok's ~18k in-chat limit (~15-17k), NEVER 250k!
     patched = client.patch(
         f"{BASE}/{guest_suite}", json={"include_in_safe_chunk": False}, headers=headers
     )
     assert patched.status_code == 200
     safe_2 = patched.json()["transcript"]["safe_chunk"]
     assert safe_2["harness_label"] == "grok.com"
-    assert 12_000 <= safe_2["recommended_chunk_chars"] <= 15_000
+    assert 14_000 <= safe_2["recommended_chunk_chars"] <= 17_000
     assert safe_2["recommended_chunk_lines"] >= 300
 
     # Trash single suite

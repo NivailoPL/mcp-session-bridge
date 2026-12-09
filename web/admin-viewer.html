@@ -2070,12 +2070,14 @@
     .harness-test { border-bottom: 1px solid var(--stroke-soft); }
     .harness-test:last-child { border-bottom: 0; }
     .harness-test.is-excluded .harness-test-name { color: var(--muted); }
-    .harness-test > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 54px; padding: 9px 12px 9px 16px; list-style: none; cursor: pointer; }
+    .harness-test > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px 10px 16px; list-style: none; cursor: pointer; }
     .harness-test > summary::-webkit-details-marker { display: none; }
     .harness-test > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid var(--faint-ink); border-bottom: 1.6px solid var(--faint-ink); transform: rotate(-45deg); transition: transform .15s ease; }
     .harness-test[open] > summary::before { transform: rotate(45deg); }
     .harness-row-main { display: grid; gap: 6px; min-width: 0; }
-    .harness-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+    .harness-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+    .harness-row-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; }
+    .harness-row-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
     .harness-test-name { overflow: hidden; color: var(--text); font-weight: 700; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
     .harness-tag {
       display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 4px;
@@ -2132,11 +2134,12 @@
     .harness-benchmark-eyebrow { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-ink); }
     .harness-benchmark-title { margin: 2px 0 0; font-size: 16px; font-weight: 800; letter-spacing: -.01em; color: var(--text); }
     .harness-benchmark-sub { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--t-label); color: var(--muted); }
-    .harness-benchmark-rows { display: grid; gap: 10px; }
+    .harness-benchmark-rows { display: grid; gap: 12px; }
     .harness-benchmark-row { display: grid; gap: 5px; }
-    .harness-benchmark-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-    .harness-benchmark-name { font-weight: 700; font-size: 13.5px; color: var(--text); min-width: 7.5rem; }
-    .harness-benchmark-stats { margin-left: auto; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .harness-benchmark-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+    .harness-benchmark-row-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; }
+    .harness-benchmark-name { font-weight: 700; font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .harness-benchmark-stats { margin-left: auto; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .harness-benchmark-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--stroke-soft); font-size: var(--t-label); color: var(--muted); }
     .harness-benchmark-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
@@ -5670,7 +5673,15 @@
       function harnessK(value, profile) {
         const tokens = harnessUnit() === "tokens";
         const number = tokens ? harnessTokens(value, profile) : Number(value || 0);
-        const text = number >= 10000 ? `${Math.round(number / 1000)}k` : number.toLocaleString();
+        let text;
+        if (number >= 10000) {
+          text = `${Math.round(number / 1000)}k`;
+        } else if (number >= 1000) {
+          const rounded = Math.round(number / 100) / 10;
+          text = `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}k`;
+        } else {
+          text = number.toLocaleString();
+        }
         return tokens ? `≈${text} tok` : text;
       }
 
@@ -5739,13 +5750,12 @@
         const hiAmt = harnessAmount(hi, profile);
 
         let unitTag = null;
-        if (verdict.limit_unit === "tokens") unitTag = ["Token limit", "accent", "Verified by token-density probe: cuts by token count"];
-        else if (verdict.limit_unit === "chars") unitTag = ["Char limit", "", "Verified by token-density probe: cuts by character/byte length"];
+        if (verdict.limit_unit === "tokens") unitTag = ["Counts tokens", "accent", "Verified by token-density probe: limit is measured in tokens"];
+        else if (verdict.limit_unit === "chars") unitTag = ["Counts chars", "", "Verified by token-density probe: limit is measured in characters/bytes"];
 
         let noticeTag = null;
         if (verdict.transparency === "silent") noticeTag = ["Silent cut", "danger", "No truncation warning is shown — model may not realize data is missing"];
         else if (verdict.transparency === "with_notice") noticeTag = ["With notice", "warn", "Harness adds an explicit truncation warning"];
-        else if (verdict.transparency === "file_backed") noticeTag = ["File copy", "accent", "Full result is saved to a file the model can open"];
 
         switch (verdict.verdict) {
           case "no_limit":
@@ -5755,7 +5765,7 @@
               numbers: `${harnessK(250000, profile)}+ in chat`,
               story: `Puts the entire tool output straight into active chat memory up to ${harnessAmount(250000, profile)} without cutting or offloading.`,
               unitTag: null,
-              noticeTag: ["Lossless", "", "Entire payload stays directly in chat context"],
+              noticeTag: null,
             };
           case "context_then_file": {
             const delivText = delivered ? `${harnessK(delivered, profile)}${verdict.smallest_undelivered_chars ? "" : "+"}` : "file";
@@ -5807,7 +5817,7 @@
               numbers: `${loK} in chat · error > ~${hiK}`,
               story: `Refuses tool outputs above ~${hiAmt} outright with a tool error; nothing reaches the model.`,
               unitTag,
-              noticeTag: ["Hard error", "danger", "Fails loudly with an error above the limit"],
+              noticeTag: null,
             };
           case "leaves_context":
             return {
@@ -5970,8 +5980,9 @@
         const profile = suite.content_profile;
         const storyLine = document.createElement("div");
         storyLine.textContent = meta.story;
+        const marginPct = Number(verdict.safety_margin_percent || (verdict.limit_unit === "chars" ? 10 : 20));
         const safeLine = document.createElement("div");
-        safeLine.innerHTML = `<strong>Safe chunk limit:</strong> <span class="settings-value-mono">${harnessBoth(recommended, profile)}</span> <span style="color:var(--muted)">(${harnessAmount(verdict.largest_complete_chars, profile)} verified in chat, minus 25% margin)</span>`;
+        safeLine.innerHTML = `<strong>Safe chunk limit:</strong> <span class="settings-value-mono">${harnessBoth(recommended, profile)}</span> <span style="color:var(--muted)">(${harnessAmount(verdict.largest_complete_chars, profile)} verified in chat, minus ${marginPct}% margin)</span>`;
         box.append(storyLine, safeLine);
 
         const foot = div("harness-test-verdict-foot");
@@ -6132,20 +6143,23 @@
 
         const summary = document.createElement("summary");
         const main = div("harness-row-main");
-        const top = div("harness-row-top");
         const meta = harnessBehaviorMeta(suite);
 
-        top.append(
+        const headLine = div("harness-row-head");
+        headLine.append(
           spanCls("harness-test-name", suite.harness_label),
           settingsPill(meta.label, meta.tone),
         );
-        if (meta.unitTag) top.append(harnessTag(meta.unitTag[0], meta.unitTag[1], meta.unitTag[2]));
-        if (meta.noticeTag) top.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1], meta.noticeTag[2]));
-        if (suite.content_profile === "transport_canary") top.append(harnessTag("Canary", "muted"));
-        if (suite.include_in_safe_chunk === false) top.append(harnessTag("Excluded", "muted", "Not counted in Safe chunk size"));
-        top.append(spanCls("harness-row-numbers", meta.numbers));
 
-        main.append(top, renderHarnessBar(suite));
+        const subLine = div("harness-row-sub");
+        const tags = div("harness-row-tags");
+        if (meta.unitTag) tags.append(harnessTag(meta.unitTag[0], meta.unitTag[1], meta.unitTag[2]));
+        if (meta.noticeTag) tags.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1], meta.noticeTag[2]));
+        if (suite.content_profile === "transport_canary") tags.append(harnessTag("Canary", "muted"));
+        if (suite.include_in_safe_chunk === false) tags.append(harnessTag("Excluded", "muted", "Not counted in Safe chunk size"));
+        subLine.append(tags, spanCls("harness-row-numbers", meta.numbers));
+
+        main.append(headLine, subLine, renderHarnessBar(suite));
         const trash = harnessTrashButton(`Delete ${suite.harness_label} test`, () => deleteSingleHarnessSuite(suite));
         summary.append(main, trash);
 
@@ -6257,15 +6271,17 @@
         for (const suite of finished) {
           const meta = harnessBehaviorMeta(suite);
           const item = div("harness-benchmark-row");
-          const top = div("harness-benchmark-row-top");
-          top.append(
+          const headLine = div("harness-benchmark-row-head");
+          headLine.append(
             spanCls("harness-benchmark-name", suite.harness_label),
             settingsPill(meta.label, meta.tone),
           );
-          if (meta.unitTag) top.append(harnessTag(meta.unitTag[0], meta.unitTag[1]));
-          if (meta.noticeTag) top.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1]));
-          top.append(spanCls("harness-benchmark-stats", meta.numbers));
-          item.append(top, renderHarnessBar(suite));
+          const subLine = div("harness-benchmark-row-sub");
+          const tags = div("harness-row-tags");
+          if (meta.unitTag) tags.append(harnessTag(meta.unitTag[0], meta.unitTag[1]));
+          if (meta.noticeTag) tags.append(harnessTag(meta.noticeTag[0], meta.noticeTag[1]));
+          subLine.append(tags, spanCls("harness-benchmark-stats", meta.numbers));
+          item.append(headLine, subLine, renderHarnessBar(suite));
           rows.append(item);
         }
         frame.append(rows);
@@ -12841,7 +12857,7 @@
                 min_chunk_max_chars: 1000, max_chunk_max_chars: 250000,
                 min_chunk_max_lines: 1, max_chunk_max_lines: 10000,
                 min_probe_target_chars: 4096, max_probe_target_chars: 250000,
-                safety_margin_percent: 25, runs: [], recommendations: [],
+                safety_margin_percent: 20, runs: [], recommendations: [],
               },
               tool_output: {
                 active_mode: "optimized", configured_mode: "optimized", restart_required: false,

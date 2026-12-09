@@ -142,7 +142,7 @@ def test_probe_recommendations_do_not_mix_tool_output_modes() -> None:
     assert len(recommendations) == 1
     assert recommendations[0]["run_id"] == "optimized-run"
     assert recommendations[0]["tool_output_mode"] == "optimized"
-    assert recommendations[0]["recommended_chunk_chars"] == 60_000
+    assert recommendations[0]["recommended_chunk_chars"] == 64_000
 
 
 def _harness(limit: int, *, truncates: bool) -> Callable[[int], dict[str, Any]]:
@@ -183,7 +183,7 @@ def test_suite_reads_a_silent_cut_and_confirms_just_below_it() -> None:
     assert verdict["verdict"] == "truncates"
     assert verdict["largest_complete_chars"] == 93_000
     assert verdict["smallest_failing_chars"] == 98_400
-    assert verdict["recommended_chunk_chars"] == 69_000
+    assert verdict["recommended_chunk_chars"] == 74_000
 
 
 def test_suite_walks_down_when_the_start_size_is_already_too_big() -> None:

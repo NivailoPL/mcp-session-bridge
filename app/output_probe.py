@@ -18,7 +18,9 @@ MAX_TRANSCRIPT_CHUNK_LINES = 10_000
 MIN_PROBE_TARGET_CHARS = 4_096
 MAX_PROBE_TARGET_CHARS = 250_000
 PROBE_BLOCK_SIZE = 1_024
-PROBE_SAFETY_MARGIN = 0.25
+PROBE_CHAR_SAFETY_MARGIN = 0.10
+PROBE_TOKEN_SAFETY_MARGIN = 0.20
+PROBE_SAFETY_MARGIN = PROBE_TOKEN_SAFETY_MARGIN
 PROBE_PROFILES = {"transcript_markdown", "transport_canary"}
 CHECKPOINT_ORDER = ("FIRST", "Q1", "MID", "Q3", "FINAL")
 XRAY_SEGMENT_COUNT = 32
@@ -281,8 +283,15 @@ def _measure_survival_anatomy(
     return {"head_chars": None, "tail_chars": None, "surviving_chars": None}
 
 
-def recommended_chunk_chars(verified_payload_chars: int) -> int:
-    safe = math.floor(verified_payload_chars * (1 - PROBE_SAFETY_MARGIN) / 1_000) * 1_000
+def safety_margin_for_unit(limit_unit: str | None, *, verdict: str | None = None) -> float:
+    """Use 10% headroom for character/byte caps (and no-limit ceilings), 20% for token caps or unknown units."""
+    if limit_unit == "chars" or verdict == "no_limit":
+        return PROBE_CHAR_SAFETY_MARGIN
+    return PROBE_TOKEN_SAFETY_MARGIN
+
+
+def recommended_chunk_chars(verified_payload_chars: int, *, margin: float = PROBE_SAFETY_MARGIN) -> int:
+    safe = math.floor(verified_payload_chars * (1 - margin) / 1_000) * 1_000
     return max(MIN_TRANSCRIPT_CHUNK_CHARS, min(safe, MAX_TRANSCRIPT_CHUNK_CHARS))
 
 
@@ -1042,8 +1051,12 @@ def suite_verdict(steps: list[dict[str, Any]], *, ceiling: int = MAX_PROBE_TARGE
 
     limit_unit = _resolve_limit_unit(steps, verdict["largest_complete_chars"], verdict["smallest_failing_chars"])
     transparency = _resolve_transparency(steps, verdict["verdict"])
+    margin = safety_margin_for_unit(limit_unit, verdict=verdict["verdict"])
+    lo = verdict["largest_complete_chars"]
 
     merged = verdict | {
+        "recommended_chunk_chars": recommended_chunk_chars(lo, margin=margin) if lo is not None else None,
+        "safety_margin_percent": round(margin * 100),
         "step_count": len(steps),
         "cumulative_chars": sum(int(step["target_chars"]) for step in steps),
         "largest_delivered_chars": delivered["largest_complete_chars"],
