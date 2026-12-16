@@ -10,7 +10,7 @@
 (() => {
   "use strict";
 
-  const { modelIdentity, voiceprintSvg, groupIconSvg, sensitiveIconSvg, fileKindSvg } = window.BridgeIdentity;
+  const { modelIdentity, nameHash, voiceprintSvg, groupIconSvg, sensitiveIconSvg, fileKindSvg } = window.BridgeIdentity;
 
   const PALETTE = ["#7a7df0", "#c084fc", "#2dd4bf", "#38bdf8", "#f472b6", "#fbbf24", "#a3e635", "#fb923c"];
   const ALL_GROUPS_COLOR = "#e3c35a";
@@ -166,7 +166,7 @@
 
   function avatar(name, small) {
     const identity = modelIdentity(name);
-    const node = el("span", small ? "cx-av xs" : "cx-av", voiceprintSvg(identity.label));
+    const node = el("span", small ? "cx-av xs" : "cx-av", voiceprintSvg(nameHash(identity.label)));
     node.style.setProperty("--m", identity.color);
     node.title = identity.label;
     return node;

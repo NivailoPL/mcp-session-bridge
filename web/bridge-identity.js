@@ -2,9 +2,8 @@
    MCP Session Bridge — shared identity marks
 
    Model voiceprints, group pictograms and file-kind pictograms, so every
-   workspace draws the same symbol for the same thing. Copied verbatim from
-   admin-viewer.html; keep the two in step until the Sessions page loads
-   this file too.
+   workspace draws the same symbol for the same thing. The one copy: the
+   Sessions, Topics and Contexts pages all load this file.
 ------------------------------------------------------------------- */
 (() => {
   "use strict";
@@ -49,8 +48,11 @@
     [0.75, 0.35, 0.9, 0.45, 0.85, 0.3, 0.65], // zigzag
   ];
 
-  function voiceprintSvg(name) {
-    const h = nameHash(name);
+  // Deterministic "voice fingerprint": the seed picks an envelope archetype,
+  // per-bar noise (about +/-10%) and one accent bar. Pass nameHash(name) for
+  // the per-name mark, or a stored seed for a family's chosen icon.
+  function voiceprintSvg(seed) {
+    const h = seed >>> 0;
     const env = VOICE_ENVELOPES[h % VOICE_ENVELOPES.length];
     const accent = (h >>> 3) % env.length;
     let bars = "";
@@ -64,6 +66,56 @@
       bars += '<rect x="' + x.toFixed(2) + '" y="' + y.toFixed(2) + '" width="2.2" height="' + height.toFixed(2) + '" rx="1.1" fill-opacity="' + opacity + '"></rect>';
     }
     return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' + bars + "</svg>";
+  }
+
+  // ---------- model icon families (Settings › General › Model icons) ----------
+  // config: { v, user: {seed, color}, families: [{id, name, color, seed, keywords}], assign: {normalizedName: familyId | ""} }
+  // Without a config every name looks as it always did: keyword colour + name-hash bars.
+  const UNKNOWN_MODEL = "unknown model";
+  let iconConfig = null;
+  let familiesById = new Map();
+  const resolved = new Map();
+
+  function normalizeName(name) {
+    return String(name == null ? "" : name).trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function setConfig(config) {
+    iconConfig = config && Array.isArray(config.families) ? config : null;
+    familiesById = new Map((iconConfig ? iconConfig.families : []).map((family) => [family.id, family]));
+    resolved.clear();
+  }
+
+  // The family a normalized name belongs to, or null for Unsorted.
+  // Reads iconConfig.assign (manual moves) and iconConfig.families (keywords, in order).
+  function findFamily(key) {
+    const assign = iconConfig.assign || {};
+    if (Object.prototype.hasOwnProperty.call(assign, key)) {
+      if (assign[key] === "") return null;           // moved to Unsorted by hand
+      const moved = familiesById.get(assign[key]);
+      if (moved) return moved;                        // a deleted family falls through to the keywords
+    }
+    return iconConfig.families.find((family) =>
+      (family.keywords || []).some((word) => word && key.includes(word))) || null;
+  }
+
+  function resolveModel(name) {
+    const label = (name == null ? "" : String(name)).trim();
+    if (resolved.has(label)) return resolved.get(label);
+    const key = normalizeName(label);
+    let result;
+    if (!key || key === UNKNOWN_MODEL) {
+      result = { label: label || "Model", color: "#8b8ff8", seed: nameHash(key), familyId: null };
+    } else if (key === "user" && iconConfig && iconConfig.user) {
+      result = { label: "USER", color: iconConfig.user.color, seed: iconConfig.user.seed, familyId: "user" };
+    } else {
+      const family = iconConfig ? findFamily(key) : null;
+      result = family
+        ? { label, color: family.color, seed: family.seed, familyId: family.id }
+        : { label: modelIdentity(label).label, color: modelIdentity(label).color, seed: nameHash(label), familyId: null };
+    }
+    resolved.set(label, result);
+    return result;
   }
 
   const GROUP_ICON_SVG_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
@@ -143,7 +195,12 @@
 
   window.BridgeIdentity = Object.freeze({
     modelIdentity,
+    nameHash,
+    normalizeName,
+    setConfig,
+    resolveModel,
     voiceprintSvg,
+    GROUP_ICON_SVG_ATTRS,
     groupIconSvg,
     sensitiveIconSvg,
     fileKindSvg,

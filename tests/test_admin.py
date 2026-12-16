@@ -486,7 +486,8 @@ def test_admin_viewer_sensitive_group_privacy_contract() -> None:
 
     assert 'id="groupSensitiveButton"' in viewer
     assert 'aria-pressed="false"' in viewer
-    assert 'function sensitiveIconSvg()' in viewer
+    assert 'function sensitiveIconSvg()' in Path("web/bridge-identity.js").read_text(encoding="utf-8")
+    assert "sensitiveIconSvg," in viewer  # taken from window.BridgeIdentity
     assert viewer.count("sensitiveIconSvg()") >= 4
     assert 'revealedSensitiveSessionLists: new Set()' in viewer
     assert 'revealedSensitiveThreads: new Set()' in viewer
@@ -2385,22 +2386,26 @@ def test_viewer_startup_script_has_no_use_before_definition() -> None:
     which is invisible to any assertion about the source text.
     """
     source = viewer_source()
-    constants = source.index("const GROUP_ICON_SVG_ATTRS")
+    shared_end = "} = window.BridgeIdentity;"
+    constants = source.index(shared_end)
     startup = source.index(
         'for (const icon of document.querySelectorAll('
         '".sensitive-overlay-icon, .sensitive-toggle-icon"))'
     )
     assert constants < startup, (
-        "GROUP_ICON_SVG_ATTRS is declared after the startup pass that reads it; "
-        "the const is in its temporal dead zone and the page will not render"
+        "the shared marks are taken from BridgeIdentity after the startup pass that "
+        "reads them; the consts are in their temporal dead zone and the page will not render"
     )
 
-    # Prove the ordering is what actually matters by running the two together.
-    declaration = source[constants : source.index("\n", constants)]
+    # Prove the shared file provides what the page takes, by running the real
+    # bridge-identity.js and the page's destructuring together.
+    declaration = source[source.rindex("const {", 0, constants) : constants + len(shared_end)]
+    identity = Path("web/bridge-identity.js").resolve()
     result = run_js(
-        declaration
+        f"global.window = {{}}; require({json.dumps(str(identity))});\n"
+        + declaration
         + """
-        try { emit({ ok: Boolean(GROUP_ICON_SVG_ATTRS) }); }
+        try { emit({ ok: Boolean(GROUP_ICON_SVG_ATTRS) && typeof sensitiveIconSvg === "function" && typeof iconSvg === "function" }); }
         catch (error) { emit({ ok: false, error: error.name }); }
         """,
         dom=False,

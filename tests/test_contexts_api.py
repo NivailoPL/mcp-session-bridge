@@ -252,23 +252,19 @@ def test_every_workspace_links_sessions_topics_contexts_in_order() -> None:
         assert 'href="/admin/lab"' not in html, name
 
 
-def test_shared_identity_marks_match_the_sessions_page() -> None:
-    """bridge-identity.js is a verbatim copy; drift would draw two symbols for one thing."""
-    import re
+def test_sessions_page_draws_marks_from_the_shared_file_only() -> None:
+    """One copy of the marks: a second one in the Sessions page would drift."""
     from pathlib import Path
 
     viewer = Path("web/admin-viewer.html").read_text(encoding="utf-8")
-    shared = Path("web/bridge-identity.js").read_text(encoding="utf-8")
 
-    def block(source: str, start: str, end: str) -> str:
-        i = source.index(start)
-        return re.sub(r"^\s+", "", source[i:source.index(end, i)], flags=re.M)
-
-    for start, end in (
-        ("function modelIdentity(name)", "\n  }\n"),
-        ("const VOICE_ENVELOPES", "function voiceprintSvg"),
-        ("const GROUP_ICON_PATHS = {", "};"),
-        ("const FILE_KINDS = {", "};"),
+    assert '<script src="/admin/assets/bridge-identity.js"></script>' in viewer
+    for definition in (
+        "function modelIdentity(",
+        "function nameHash(",
+        "function voiceprintSvg(",
+        "const VOICE_ENVELOPES",
+        "const GROUP_ICON_PATHS",
+        "const FILE_KINDS",
     ):
-        viewer_end = end.replace("\n  }\n", "\n      }\n")
-        assert block(viewer, start, viewer_end) == block(shared, start, end), start
+        assert definition not in viewer, definition
