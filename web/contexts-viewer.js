@@ -10,7 +10,7 @@
 (() => {
   "use strict";
 
-  const { modelIdentity, nameHash, voiceprintSvg, groupIconSvg, sensitiveIconSvg, fileKindSvg } = window.BridgeIdentity;
+  const { modelIdentity, modelMarkSvg, groupIconSvg, sensitiveIconSvg, fileKindSvg } = window.BridgeIdentity;
 
   const PALETTE = ["#7a7df0", "#c084fc", "#2dd4bf", "#38bdf8", "#f472b6", "#fbbf24", "#a3e635", "#fb923c"];
   const ALL_GROUPS_COLOR = "#e3c35a";
@@ -166,7 +166,7 @@
 
   function avatar(name, small) {
     const identity = modelIdentity(name);
-    const node = el("span", small ? "cx-av xs" : "cx-av", voiceprintSvg(nameHash(identity.label)));
+    const node = el("span", small ? "cx-av xs" : "cx-av", modelMarkSvg(name));
     node.style.setProperty("--m", identity.color);
     node.title = identity.label;
     return node;
@@ -1040,6 +1040,7 @@
     try {
       const me = await request("/admin/api/me");
       state.csrf = me.csrf_token;
+      window.BridgeIdentity.setConfig(me.model_icons);
       const [sessions, files, topics, contexts] = await Promise.all([
         request("/admin/api/context-library?kind=sessions"),
         request("/admin/api/context-library?kind=files"),
@@ -1057,6 +1058,11 @@
       showError(error);
     }
   }
+
+  // Settings closed after a change (e.g. model icons): redraw with the new marks.
+  window.onBridgeSettingsChanged = () => request("/admin/api/me")
+    .then((me) => { window.BridgeIdentity.setConfig(me.model_icons); render(); })
+    .catch(() => {});
 
   load();
 })();

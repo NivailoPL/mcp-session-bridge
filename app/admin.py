@@ -97,6 +97,9 @@ from app.rate_limits import LoginGuard, client_ip, retry_message
 from app.security import token_urlsafe
 from app.settings import ROOT, Settings
 from app.conversation_export import ExportInProgressError, export_database_to_markdown
+from app.model_icons import load_config as load_model_icons
+from app.model_icons import normalize_name as normalize_model_name
+from app.model_icons import save_config as save_model_icons
 from app.storage import (
     MAX_SESSION_FILE_BYTES,
     ExchangeRecord,
@@ -309,6 +312,7 @@ class AdminHandlers:
                 "csrf_token": session["csrf"],
                 "expires_at": session["exp"],
                 "display_timezone": display_timezone,
+                "model_icons": load_model_icons(self.store),
             },
             headers=self._no_store_headers(),
         )
@@ -335,6 +339,29 @@ class AdminHandlers:
             {"ok": True, "display_timezone": display_timezone},
             headers=self._no_store_headers(),
         )
+
+    async def api_model_icons(self, request: Request) -> Response:
+        if request.method == "GET":
+            _, error = self._require_admin(request)
+            if error:
+                return error
+            names = [row for row in self.store.list_model_names() if normalize_model_name(row["name"]) not in ("", "unknown model")]
+            return JSONResponse(
+                {"ok": True, "config": load_model_icons(self.store), "names": names},
+                headers=self._no_store_headers(),
+            )
+
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        try:
+            config = save_model_icons(self.store, payload.get("config"))
+        except ValueError as exc:
+            return self._json_error(str(exc), status_code=400)
+        return JSONResponse({"ok": True, "config": config}, headers=self._no_store_headers())
 
     async def api_ai_settings(self, request: Request) -> Response:
         _, error = self._require_admin(request)

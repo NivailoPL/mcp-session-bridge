@@ -8,7 +8,8 @@
 (() => {
   "use strict";
 
-  function modelIdentity(name) {
+  // Today's look by keyword: the fallback for Unsorted names and for pages without a config.
+  function keywordIdentity(name) {
     const raw = (name == null ? "" : String(name)).trim();
     const key = raw.toLowerCase();
     const make = (color, mono, label) => ({ color, mono, label: label || raw || "Model" });
@@ -99,20 +100,32 @@
       (family.keywords || []).some((word) => word && key.includes(word))) || null;
   }
 
+  // Colour and label for a model name; family-aware once setConfig() has run.
+  function modelIdentity(name) {
+    const base = keywordIdentity(name);
+    if (!iconConfig) return base;
+    return { color: resolveModel(name).color, mono: base.mono, label: base.label };
+  }
+
+  // The voiceprint for a model name: its family's chosen seed, or the name's own.
+  function modelMarkSvg(name) {
+    return voiceprintSvg(resolveModel(name).seed);
+  }
+
   function resolveModel(name) {
     const label = (name == null ? "" : String(name)).trim();
     if (resolved.has(label)) return resolved.get(label);
     const key = normalizeName(label);
     let result;
     if (!key || key === UNKNOWN_MODEL) {
-      result = { label: label || "Model", color: "#8b8ff8", seed: nameHash(key), familyId: null };
+      result = { label: label || "Model", color: "#8b8ff8", seed: nameHash(label || "Model"), familyId: null };
     } else if (key === "user" && iconConfig && iconConfig.user) {
       result = { label: "USER", color: iconConfig.user.color, seed: iconConfig.user.seed, familyId: "user" };
     } else {
       const family = iconConfig ? findFamily(key) : null;
       result = family
         ? { label, color: family.color, seed: family.seed, familyId: family.id }
-        : { label: modelIdentity(label).label, color: modelIdentity(label).color, seed: nameHash(label), familyId: null };
+        : { label: keywordIdentity(label).label, color: keywordIdentity(label).color, seed: nameHash(label), familyId: null };
     }
     resolved.set(label, result);
     return result;
@@ -199,6 +212,7 @@
     normalizeName,
     setConfig,
     resolveModel,
+    modelMarkSvg,
     voiceprintSvg,
     GROUP_ICON_SVG_ATTRS,
     groupIconSvg,

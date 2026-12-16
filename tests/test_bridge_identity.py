@@ -146,3 +146,24 @@ emit({ before, after: B.resolveModel("Sol").familyId });
 """
     )
     assert result == {"before": None, "after": "a"}
+
+
+@requires_node
+def test_model_identity_and_mark_follow_the_family_once_configured() -> None:
+    result = _identity_js(
+        f"""
+const before = {{ color: B.modelIdentity("Claude Opus 5.5").color, mark: B.modelMarkSvg("Claude Opus 5.5") }};
+B.setConfig({json.dumps(RESOLVE_CONFIG)});
+emit({{
+  before,
+  beforeExpected: {{ color: B.modelIdentity("Claude Opus 5.5").color, mark: B.voiceprintSvg(B.nameHash("Claude Opus 5.5")) }},
+  after: {{ color: B.modelIdentity("Claude Sonnet").color, label: B.modelIdentity("Claude Sonnet").label, mark: B.modelMarkSvg("Claude Sonnet") === B.voiceprintSvg(11) }},
+  user: B.modelMarkSvg("USER") === B.voiceprintSvg(7),
+  emptyKeepsOldMark: B.modelMarkSvg("") === B.voiceprintSvg(B.nameHash("Model")),
+}});
+"""
+    )
+    assert result["before"]["mark"] == result["beforeExpected"]["mark"]
+    assert result["after"] == {"color": "#f59e0b", "label": "Claude Sonnet", "mark": True}
+    assert result["user"] is True
+    assert result["emptyKeepsOldMark"] is True

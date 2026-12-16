@@ -1979,6 +1979,52 @@
     .settings-pill[data-tone="off"] { color: var(--muted); }
 
     /* notice: only when action is required */
+    /* Settings › General › Model icons */
+    .model-icons .mi-list { display: grid; }
+    .mi-row + .mi-row { border-top: 1px solid var(--stroke-soft); }
+    .mi-head { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 9px 16px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; justify-content: flex-start; }
+    .mi-head:hover { background: rgba(255,255,255,.02); }
+    .mi-head .avatar { width: 38px; height: 38px; }
+    .mi-row.is-unsorted .mi-head .avatar { border-style: dashed; }
+    .mi-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+    .mi-name { font-size: var(--t-body); font-weight: 700; color: var(--text); }
+    .mi-sub { color: var(--muted); font-size: var(--t-meta); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mi-count { color: var(--muted); font-size: var(--t-meta); font-weight: 500; }
+    .mi-chevron { width: 14px; height: 14px; color: var(--muted); transition: transform .15s ease; }
+    .mi-row.is-open .mi-chevron { transform: rotate(90deg); }
+    .mi-panel { display: grid; gap: 16px; margin: 0 16px 14px; padding: 16px; border: 1px solid var(--stroke-soft); border-radius: 10px; background: var(--stage-deep); }
+    .mi-gen { display: flex; gap: 18px; align-items: flex-start; }
+    .mi-big.avatar { width: 72px; height: 72px; padding: 14px; border-radius: 18px; }
+    .mi-gen-side { flex: 1; min-width: 0; display: grid; gap: 10px; }
+    .mi-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .mi-strip { display: flex; align-items: center; gap: 6px; min-height: 28px; flex-wrap: wrap; }
+    .mi-label { width: 56px; flex: 0 0 auto; font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-label); font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+    .mi-recent.avatar { width: 28px; height: 28px; min-height: 0; padding: 5px; border-radius: var(--r-ctrl); cursor: pointer; }
+    .mi-empty { color: var(--faint-ink); font-size: var(--t-meta); }
+    .mi-swatch { width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: var(--r-pill); border: 2px solid transparent; background: var(--sw); box-shadow: inset 0 0 0 2px var(--stage-deep); }
+    .mi-swatch[aria-pressed="true"] { border-color: var(--text); }
+    .mi-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .mi-field { display: grid; gap: 6px; font-size: var(--t-meta); font-weight: 600; color: var(--text-2); }
+    .mi-field input { width: 100%; box-sizing: border-box; }
+    .mi-field input.mi-keywords { font-family: "Geist Mono", ui-monospace, monospace; font-size: 12.5px; }
+    .mi-warn { color: var(--warn); font-size: var(--t-meta); font-weight: 600; }
+    .mi-names { display: grid; }
+    .mi-names > .mi-label { width: auto; padding-bottom: 6px; }
+    .mi-name-row { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--stroke-soft); }
+    .mi-name-row .mi-signed { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+    .mi-tag { width: 64px; text-align: center; padding: 2px 0; border-radius: var(--r-pill); background: rgba(255,255,255,.06); color: var(--muted); font-family: "Geist Mono", ui-monospace, monospace; font-size: 10.5px; font-weight: 500; letter-spacing: .06em; }
+    .mi-tag.is-moved { background: var(--accent-soft); color: var(--accent-ink); }
+    .mi-name-row select { width: 150px; min-height: var(--h-compact); }
+    .mi-panel-foot { display: flex; justify-content: flex-end; }
+    .mi-delete { min-height: var(--h-compact); padding: 0 10px; border-color: transparent; background: transparent; color: var(--danger); font-size: var(--t-meta); }
+    .mi-foot { padding: 10px 16px; }
+    .mi-add { display: inline-flex; align-items: center; gap: 7px; border-style: dashed; }
+    .mi-add svg { width: 14px; height: 14px; }
+    @media (max-width: 640px) {
+      .mi-fields { grid-template-columns: minmax(0, 1fr); }
+      .mi-name-row { flex-wrap: wrap; padding: 6px 0; }
+      .mi-name-row select { width: 100%; }
+    }
     .settings-notice { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin: 0; padding: 8px 10px 8px 16px; background: var(--warn-soft); }
     .settings-notice[hidden] { display: none; }
     .settings-notice span { flex: 1 1 12rem; color: var(--warn); font-size: var(--t-meta); font-weight: 700; }
@@ -2910,6 +2956,16 @@
               <div class="settings-item-control" data-settings-instant><select id="timezoneSelect" class="settings-input-wide" aria-label="Display timezone"></select></div>
             </div>
           </section>
+          <section id="modelIconsGroup" class="settings-group model-icons" data-settings-instant>
+            <div class="settings-group-head">
+              <h5>Model icons</h5>
+              <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Model icons" aria-describedby="settingsHelpModelIcons">?</button><span id="settingsHelpModelIcons" class="context-help-box" role="tooltip">Models sign every reply with a name of their own. A name joins the first family whose keywords it contains, unless you move it by hand. A family has one icon; sessions still show the exact name each model signed with. Changes are saved as you make them.</span></span>
+              <span id="modelIconsSummary" class="settings-group-aside"></span>
+            </div>
+            <div id="modelIconsList" class="mi-list" aria-live="polite"></div>
+            <div id="modelIconsNotice" class="settings-notice" hidden><span id="modelIconsNoticeText"></span></div>
+            <div class="mi-foot"><button type="button" id="modelIconsAdd" class="ghost settings-compact mi-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New family</button></div>
+          </section>
         </section>
 
         <section data-settings-panel="transcript" class="settings-panel" hidden>
@@ -3645,7 +3701,7 @@
 
       // ---------- shared marks: model voiceprints, group and file pictograms (bridge-identity.js) ----------
       const {
-        modelIdentity, nameHash, voiceprintSvg, groupIconSvg: iconSvg, sensitiveIconSvg,
+        modelIdentity, modelMarkSvg, groupIconSvg: iconSvg, sensitiveIconSvg,
         fileKindSvg, FILE_KINDS, GROUP_ICON_SVG_ATTRS,
       } = window.BridgeIdentity;
 
@@ -3654,7 +3710,7 @@
         const node = document.createElement("span");
         node.className = "avatar" + (small ? " sm" : "");
         node.style.setProperty("--m", id.color);
-        node.innerHTML = voiceprintSvg(nameHash(id.label));
+        node.innerHTML = modelMarkSvg(name);
         node.title = id.label;
         node.setAttribute("aria-hidden", "true");
         return node;
@@ -4421,6 +4477,7 @@
           state.csrfToken = me.csrf_token;
           state.userDisplayName = me.username || "USER";
           state.displayTimezone = me.display_timezone || state.displayTimezone;
+          window.BridgeIdentity.setConfig(me.model_icons);
           dom.identity.textContent = state.userDisplayName;
           populateTimezoneSelect();
           const params = new URLSearchParams(window.location.search);
@@ -4722,6 +4779,8 @@
           });
         }
         dom.aiSettingsDialog.addEventListener("close", () => stopHarnessTestPolling());
+        // Recent rolls belong to one visit to Settings
+        dom.aiSettingsDialog.addEventListener("close", () => { miState.recent.clear(); miState.open = ""; });
         settingsDom.probeSafeApply.addEventListener("click", () => {
           selectTranscriptChunkRecommendation(
             Number(settingsDom.probeSafeApply.dataset.value),
@@ -4733,6 +4792,337 @@
           node.addEventListener("change", renderOutputProbePrompt);
         }
       }
+
+      // ---------- Settings › General › Model icons ----------
+      // The whole config lives in BridgeIdentity (setConfig) so every mark on the page
+      // follows a change at once; the server keeps the last valid copy.
+      const MI_PALETTE = ["#f59e0b", "#10b981", "#a78bfa", "#38bdf8", "#e879f9", "#2dd4bf", "#f472b6", "#facc15", "#6366f1", "#fb923c"];
+      const MI_RECENT_MAX = 6;
+      const miDom = {
+        group: document.getElementById("modelIconsGroup"),
+        list: document.getElementById("modelIconsList"),
+        summary: document.getElementById("modelIconsSummary"),
+        notice: document.getElementById("modelIconsNotice"),
+        noticeText: document.getElementById("modelIconsNoticeText"),
+        add: document.getElementById("modelIconsAdd"),
+      };
+      const miState = { config: null, saved: null, names: [], open: "", recent: new Map(), queue: Promise.resolve() };
+
+      function miEl(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text != null) node.textContent = text;
+        return node;
+      }
+
+      function miMark(seed, color, cls) {
+        const node = miEl("span", `avatar ${cls || ""}`.trim());
+        node.style.setProperty("--m", color);
+        node.innerHTML = window.BridgeIdentity.voiceprintSvg(seed);
+        node.setAttribute("aria-hidden", "true");
+        return node;
+      }
+
+      function miRandomSeed() {
+        return crypto.getRandomValues(new Uint32Array(1))[0];
+      }
+
+      function miFamily(id) {
+        return id === "user" ? miState.config.user : miState.config.families.find((family) => family.id === id);
+      }
+
+      // Each detected name with the family it lands in right now and why.
+      function miMembership() {
+        const assign = miState.config.assign || {};
+        return miState.names.map((row) => {
+          const key = window.BridgeIdentity.normalizeName(row.name);
+          return { ...row, familyId: window.BridgeIdentity.resolveModel(row.name).familyId || "", moved: Object.prototype.hasOwnProperty.call(assign, key) };
+        });
+      }
+
+      async function loadModelIcons() {
+        try {
+          const payload = await api("/admin/api/model-icons");
+          miState.config = payload.config;
+          miState.saved = structuredClone(payload.config);
+          miState.names = payload.names || [];
+          window.BridgeIdentity.setConfig(miState.config);
+          miShowNotice("");
+          renderModelIcons();
+        } catch (error) {
+          miShowNotice(`Model icons unavailable: ${error.message}`);
+        }
+      }
+
+      function miShowNotice(message) {
+        miDom.notice.hidden = !message;
+        miDom.noticeText.textContent = message;
+      }
+
+      // Optimistic: the page already shows the change; the save follows, one at a time.
+      // A refused save puts back the last config the server accepted.
+      function miCommit() {
+        window.BridgeIdentity.setConfig(miState.config);
+        renderModelIcons();
+        miRedrawPage();
+        const snapshot = structuredClone(miState.config);
+        miState.queue = miState.queue.then(async () => {
+          try {
+            const payload = await api("/admin/api/model-icons", { method: "PUT", body: JSON.stringify({ config: snapshot }) });
+            miState.saved = payload.config;
+            miShowNotice("");
+            // tells another workspace that opened Settings in a frame to redraw on close
+            dom.aiSettingsDialog.dispatchEvent(new Event("change"));
+          } catch (error) {
+            miState.config = structuredClone(miState.saved);
+            window.BridgeIdentity.setConfig(miState.config);
+            renderModelIcons();
+            miRedrawPage();
+            miShowNotice(`Not saved: ${error.message}`);
+          }
+        });
+      }
+
+      function miRedrawPage() {
+        if (document.body.classList.contains("embed-settings")) return;
+        try {
+          renderSessions();
+          if (state.selectedSession) renderExchanges();
+        } catch (_) { /* the page redraws on its next load */ }
+      }
+
+      function miRoll(id) {
+        const family = miFamily(id);
+        const recent = [{ seed: family.seed, color: family.color }, ...(miState.recent.get(id) || [])].slice(0, MI_RECENT_MAX);
+        miState.recent.set(id, recent);
+        const colors = MI_PALETTE.filter((color) => color !== family.color);
+        family.seed = miRandomSeed();
+        family.color = colors[Math.floor(Math.random() * colors.length)];
+        miCommit();
+      }
+
+      function miRestore(id, index) {
+        const family = miFamily(id);
+        const recent = (miState.recent.get(id) || []).slice();
+        const [picked] = recent.splice(index, 1);
+        recent.unshift({ seed: family.seed, color: family.color });
+        miState.recent.set(id, recent.slice(0, MI_RECENT_MAX));
+        family.seed = picked.seed;
+        family.color = picked.color;
+        miCommit();
+      }
+
+      function miMove(name, familyId) {
+        miState.config.assign = { ...miState.config.assign, [window.BridgeIdentity.normalizeName(name)]: familyId };
+        miCommit();
+      }
+
+      function miAddFamily() {
+        const used = new Set(miState.config.families.map((family) => family.color));
+        const id = `f-${Date.now().toString(36)}`;
+        miState.config.families.push({
+          id, name: "New family", seed: miRandomSeed(), keywords: [],
+          color: MI_PALETTE.find((color) => !used.has(color)) || MI_PALETTE[miState.config.families.length % MI_PALETTE.length],
+        });
+        miState.open = id;
+        miCommit();
+      }
+
+      async function miDeleteFamily(id) {
+        const family = miFamily(id);
+        const confirmed = await window.adminConfirmation.confirm({
+          title: `Delete “${family.name}”?`,
+          message: "Names you moved here by hand go to Unsorted. Names it matched by keyword go to the next family that matches them.",
+          confirmLabel: "Delete family",
+          tone: "danger",
+        });
+        if (!confirmed) return;
+        const assign = {};
+        for (const [key, value] of Object.entries(miState.config.assign || {})) assign[key] = value === id ? "" : value;
+        miState.config.families = miState.config.families.filter((item) => item.id !== id);
+        miState.config.assign = assign;
+        miState.recent.delete(id);
+        miState.open = "";
+        miCommit();
+      }
+
+      function renderModelIcons() {
+        const config = miState.config;
+        if (!config) return;
+        const members = miMembership();
+        const unsorted = members.filter((row) => !row.familyId);
+        miDom.summary.textContent = `${config.families.length} families · ${members.length} names · ${unsorted.length} unsorted`;
+        const rows = [
+          { id: "user", kind: "user", name: "You", color: config.user.color, seed: config.user.seed },
+          ...config.families.map((family) => ({ ...family, kind: "family" })),
+          { id: "", kind: "unsorted", name: "Unsorted", color: "#8e93a8", seed: window.BridgeIdentity.nameHash("unsorted") },
+        ];
+        miDom.list.replaceChildren(...rows.map((row) => miRenderRow(row, members.filter((m) => m.familyId === row.id))));
+      }
+
+      function miRenderRow(row, names) {
+        const open = miState.open === (row.id || "unsorted");
+        const wrap = miEl("div", `mi-row${open ? " is-open" : ""}${row.kind === "unsorted" ? " is-unsorted" : ""}`);
+        const head = miEl("button", "mi-head");
+        head.type = "button";
+        head.setAttribute("aria-expanded", String(open));
+        head.dataset.miToggle = row.id || "unsorted";
+        const title = miEl("span", "mi-title");
+        let sub = "Your messages in every session";
+        if (row.kind !== "user") {
+          const shown = names.slice(0, 2).map((m) => m.name).join(", ");
+          sub = names.length ? shown + (names.length > 2 ? ` +${names.length - 2}` : "") : row.kind === "unsorted" ? "Every name matched a family" : "No names yet";
+        }
+        title.append(miEl("span", "mi-name", row.name), miEl("span", "mi-sub", sub));
+        const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        chevron.setAttribute("viewBox", "0 0 24 24");
+        chevron.setAttribute("class", "mi-chevron");
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.innerHTML = '<path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>';
+        head.append(miMark(row.seed, row.color), title, miEl("span", "mi-count", row.kind === "user" ? "" : names.length === 1 ? "1 name" : `${names.length} names`), chevron);
+        wrap.append(head);
+        if (open) wrap.append(miRenderPanel(row, names));
+        return wrap;
+      }
+
+      function miRenderPanel(row, names) {
+        const panel = miEl("div", "mi-panel");
+        if (row.kind !== "unsorted") {
+          const gen = miEl("div", "mi-gen");
+          const side = miEl("div", "mi-gen-side");
+          const actions = miEl("div", "mi-actions");
+          const roll = miEl("button", "primary settings-compact", "Generate");
+          roll.type = "button";
+          roll.dataset.miRoll = row.id;
+          actions.append(roll);
+          const recentStrip = miEl("div", "mi-strip");
+          recentStrip.append(miEl("span", "mi-label", "Recent"));
+          const recent = miState.recent.get(row.id) || [];
+          recent.forEach((item, index) => {
+            const chip = miMark(item.seed, item.color, "mi-recent");
+            const back = miEl("button", "mi-recent avatar");
+            back.type = "button";
+            back.style.setProperty("--m", item.color);
+            back.innerHTML = chip.innerHTML;
+            back.title = "Bring back";
+            back.setAttribute("aria-label", "Bring back this icon");
+            back.dataset.miRestore = row.id;
+            back.dataset.miIndex = String(index);
+            recentStrip.append(back);
+          });
+          if (!recent.length) recentStrip.append(miEl("span", "mi-empty", "Icons you roll past land here."));
+          const colors = miEl("div", "mi-strip");
+          colors.append(miEl("span", "mi-label", "Color"));
+          for (const color of MI_PALETTE) {
+            const swatch = miEl("button", "mi-swatch");
+            swatch.type = "button";
+            swatch.style.setProperty("--sw", color);
+            swatch.setAttribute("aria-label", `Color ${color}`);
+            swatch.setAttribute("aria-pressed", String(color === row.color));
+            swatch.dataset.miColor = color;
+            swatch.dataset.miFamily = row.id;
+            colors.append(swatch);
+          }
+          side.append(actions, recentStrip, colors);
+          gen.append(miMark(row.seed, row.color, "mi-big"), side);
+          panel.append(gen);
+        }
+        if (row.kind === "family") {
+          const fields = miEl("div", "mi-fields");
+          const nameField = miEl("label", "mi-field", "Family name");
+          const nameInput = miEl("input");
+          nameInput.type = "text";
+          nameInput.maxLength = 40;
+          nameInput.value = row.name;
+          nameInput.dataset.miName = row.id;
+          nameField.append(nameInput);
+          const keyField = miEl("label", "mi-field", "New names containing");
+          const keyInput = miEl("input", "mi-keywords");
+          keyInput.type = "text";
+          keyInput.placeholder = "e.g. claude, opus";
+          keyInput.value = (row.keywords || []).join(", ");
+          keyInput.dataset.miKeywords = row.id;
+          keyField.append(keyInput);
+          const short = (row.keywords || []).filter((word) => word.length < 3);
+          if (short.length) keyField.append(miEl("span", "mi-warn", `Short keywords match many names: ${short.join(", ")}`));
+          fields.append(nameField, keyField);
+          panel.append(fields);
+        }
+        if (row.kind !== "user") {
+          const list = miEl("div", "mi-names");
+          list.append(miEl("span", "mi-label", "Signed names"));
+          for (const member of names) {
+            const line = miEl("div", "mi-name-row");
+            const select = miEl("select");
+            select.setAttribute("aria-label", `Move ${member.name} to family`);
+            select.dataset.miMove = member.name;
+            for (const option of [...miState.config.families.map((f) => [f.id, f.name]), ["", "Unsorted"]]) {
+              const node = miEl("option", "", option[1]);
+              node.value = option[0];
+              node.selected = option[0] === member.familyId;
+              select.append(node);
+            }
+            line.append(
+              miEl("span", "mi-signed", member.name),
+              miEl("span", "mi-count", member.replies === 1 ? "1 reply" : `${member.replies} replies`),
+              miEl("span", `mi-tag${member.moved ? " is-moved" : ""}`, member.moved ? "MOVED" : row.kind === "unsorted" ? "NO RULE" : "RULE"),
+              select,
+            );
+            list.append(line);
+          }
+          if (!names.length) {
+            list.append(miEl("span", "mi-empty", row.kind === "unsorted"
+              ? `Nothing waiting. All ${miState.names.length} names matched a family.`
+              : "No model has signed with a matching name yet."));
+          }
+          panel.append(list);
+        }
+        if (row.kind === "family") {
+          const foot = miEl("div", "mi-panel-foot");
+          const remove = miEl("button", "mi-delete", "Delete family");
+          remove.type = "button";
+          remove.dataset.miDelete = row.id;
+          foot.append(remove);
+          panel.append(foot);
+        }
+        return panel;
+      }
+
+      miDom.list.addEventListener("click", (event) => {
+        const target = event.target.closest("button");
+        if (!target || !miState.config) return;
+        if (target.dataset.miToggle != null) {
+          miState.open = miState.open === target.dataset.miToggle ? "" : target.dataset.miToggle;
+          renderModelIcons();
+        } else if (target.dataset.miRoll != null) {
+          miRoll(target.dataset.miRoll);
+        } else if (target.dataset.miRestore != null) {
+          miRestore(target.dataset.miRestore, Number(target.dataset.miIndex));
+        } else if (target.dataset.miColor) {
+          miFamily(target.dataset.miFamily).color = target.dataset.miColor;
+          miCommit();
+        } else if (target.dataset.miDelete) {
+          miDeleteFamily(target.dataset.miDelete);
+        }
+      });
+      // text fields save when they are left (or Enter), so the row is not redrawn under the cursor
+      miDom.list.addEventListener("change", (event) => {
+        const target = event.target;
+        if (!miState.config) return;
+        if (target.dataset.miMove != null) {
+          miMove(target.dataset.miMove, target.value);
+        } else if (target.dataset.miName) {
+          const name = target.value.trim();
+          if (!name) { renderModelIcons(); return; }
+          miFamily(target.dataset.miName).name = name.slice(0, 40);
+          miCommit();
+        } else if (target.dataset.miKeywords) {
+          const words = target.value.split(",").map((word) => window.BridgeIdentity.normalizeName(word)).filter(Boolean);
+          miFamily(target.dataset.miKeywords).keywords = [...new Set(words)].slice(0, 20);
+          miCommit();
+        }
+      });
+      miDom.add.addEventListener("click", () => { if (miState.config) miAddFamily(); });
 
       function selectSettingsTab(name) {
         for (const button of document.querySelectorAll("[data-settings-tab]")) {
@@ -4840,6 +5230,7 @@
         dom.aiSettingsStatus.textContent = "Loading settings...";
         dom.aiSettingsStatus.classList.remove("is-error", "is-ok");
         dom.aiSettingsDialog.showModal();
+        loadModelIcons();
         await loadOperationalStatus();
         try {
           await loadSettings();
@@ -12725,6 +13116,22 @@
         refreshDemoTimestamps();
       }
 
+      // The offline demo keeps model icons in memory, starting from the server's defaults.
+      function demoModelIcons() {
+        const hash = window.BridgeIdentity.nameHash;
+        demo.modelIcons ||= {
+          v: 1,
+          user: { seed: hash("user"), color: "#6366f1" },
+          families: [
+            { id: "claude", name: "Claude", color: "#f59e0b", seed: hash("Claude"), keywords: ["claude"] },
+            { id: "chatgpt", name: "ChatGPT", color: "#10b981", seed: hash("ChatGPT"), keywords: ["chatgpt", "gpt", "openai", "codex"] },
+            { id: "gemini", name: "Gemini", color: "#38bdf8", seed: hash("Gemini"), keywords: ["gemini", "bard"] },
+          ],
+          assign: {},
+        };
+        return structuredClone(demo.modelIcons);
+      }
+
       function demoApi(path, options = {}) {
         const method = (options.method || "GET").toUpperCase();
         const body = options.body ? JSON.parse(options.body) : {};
@@ -12734,7 +13141,19 @@
             csrf_token: "demo",
             username: "owner",
             display_timezone: state.displayTimezone,
+            model_icons: demoModelIcons(),
           });
+        }
+        if (path === "/admin/api/model-icons") {
+          if (method === "PUT") demo.modelIcons = structuredClone(body.config);
+          const counts = new Map();
+          for (const entry of Object.values(demo.store)) {
+            for (const exchange of entry.exchanges || []) {
+              if (!exchange.deleted_at) counts.set(exchange.model_name, (counts.get(exchange.model_name) || 0) + 1);
+            }
+          }
+          const names = [...counts].map(([name, replies]) => ({ name, replies, last_at: 0 }));
+          return Promise.resolve({ ok: true, config: demoModelIcons(), names });
         }
         if (path === "/admin/api/status" && method === "GET") {
           return Promise.resolve({

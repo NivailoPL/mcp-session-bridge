@@ -167,3 +167,62 @@ def test_load_falls_back_to_defaults_when_stored_value_is_broken(tmp_path: Path)
     assert load_config(store) == default_config()
     store.set_app_setting(MODEL_ICONS_SETTING_KEY, json.dumps({"v": 1, "families": "nope"}))
     assert load_config(store) == default_config()
+
+
+# ---------- detected names ----------
+
+
+def test_list_model_names_counts_live_replies_per_signed_name(tmp_path: Path) -> None:
+    store = Store(tmp_path / "bridge.db")
+    store.create_session("s1", "One")
+    store.save_exchange("s1", "Claude Opus 5.5", "hi", "hello", 100)
+    store.save_exchange("s1", "Claude Opus 5.5", "again", "sure", 200)
+    store.save_exchange("s1", "claude-opus-5-5", "x", "y", 150)
+    removed = store.save_exchange("s1", "Codex", "x", "y", 300)
+    store.delete_exchange(removed.exchange_id)
+
+    names = {row["name"]: row for row in store.list_model_names()}
+
+    assert set(names) == {"Claude Opus 5.5", "claude-opus-5-5"}
+    assert names["Claude Opus 5.5"]["replies"] == 2
+    assert names["claude-opus-5-5"]["replies"] == 1
+    assert names["Claude Opus 5.5"]["last_at"] >= names["claude-opus-5-5"]["last_at"]
+
+
+# ---------- admin API ----------
+
+
+def test_me_carries_the_icon_config(admin_client) -> None:
+    client, _ = admin_client()
+    assert client.get("/admin/api/me").json()["model_icons"] == default_config()
+
+
+def test_model_icons_api_lists_names_and_saves(load_main, admin_client) -> None:
+    main = load_main()
+    main.store.create_session("s1", "One")
+    main.store.save_exchange("s1", "Claude Opus 5.5", "hi", "hello")
+    main.store.save_exchange("s1", "Unknown model", "hi", "hello")
+    client, csrf = admin_client(main)
+
+    listed = client.get("/admin/api/model-icons").json()
+    assert listed["config"] == default_config()
+    assert [row["name"] for row in listed["names"]] == ["Claude Opus 5.5"]
+
+    config = default_config()
+    config["assign"] = {"Claude Opus 5.5": "chatgpt"}
+    saved = client.put("/admin/api/model-icons", json={"config": config}, headers={"x-csrf-token": csrf})
+    assert saved.status_code == 200
+    assert saved.json()["config"]["assign"] == {"claude opus 5.5": "chatgpt"}
+    assert client.get("/admin/api/me").json()["model_icons"]["assign"] == {"claude opus 5.5": "chatgpt"}
+
+    config["families"][0]["color"] = "red"
+    rejected = client.put("/admin/api/model-icons", json={"config": config}, headers={"x-csrf-token": csrf})
+    assert rejected.status_code == 400
+    assert "color" in rejected.json()["error"]
+    assert client.get("/admin/api/model-icons").json()["config"]["assign"] == {"claude opus 5.5": "chatgpt"}
+
+
+def test_model_icons_put_needs_csrf(admin_client) -> None:
+    client, _ = admin_client()
+    response = client.put("/admin/api/model-icons", json={"config": default_config()})
+    assert response.status_code == 403

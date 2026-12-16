@@ -365,6 +365,11 @@ async def admin_api_update_timezone(request: Request) -> Response:
     return await admin.api_update_timezone(request)
 
 
+@mcp.custom_route("/admin/api/model-icons", methods=["GET", "PUT"])
+async def admin_api_model_icons(request: Request) -> Response:
+    return await admin.api_model_icons(request)
+
+
 @mcp.custom_route("/admin/api/ai-settings", methods=["GET"])
 async def admin_api_ai_settings(request: Request) -> Response:
     return await admin.api_ai_settings(request)

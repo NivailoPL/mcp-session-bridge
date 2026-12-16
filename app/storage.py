@@ -2722,6 +2722,20 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             session["token_estimate"] = _estimate_tokens(extra["chars"])
         return sessions
 
+    def list_model_names(self) -> list[dict[str, Any]]:
+        """Every name models signed live replies with, newest first (Settings › Model icons)."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT model_name, COUNT(*) AS replies, MAX(created_at) AS last_at
+                FROM exchanges
+                WHERE deleted_at IS NULL
+                GROUP BY model_name
+                ORDER BY last_at DESC, model_name
+                """
+            ).fetchall()
+        return [{"name": row["model_name"], "replies": row["replies"], "last_at": row["last_at"]} for row in rows]
+
     def list_context_library_files(self, *, preview_chars: int = 600) -> list[dict[str, Any]]:
         """Every file in Bridge with its effective group and the start of its text."""
         with self._lock, self._connect() as conn:
