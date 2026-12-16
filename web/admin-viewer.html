@@ -11127,6 +11127,8 @@
     .message.is-user .msg-speaker { color: #aeb1ff; }
     .avatar { width: 28px; height: 28px; padding: 5px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid color-mix(in oklab, var(--m) 45%, transparent); border-radius: 8px; background: color-mix(in oklab, var(--m) 14%, transparent); color: var(--m); }
     .avatar svg { display: block; width: 100%; height: 100%; }
+    .avatar:has(> img) { padding: 0; overflow: hidden; }
+    .avatar > img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .bubble { max-width: 100%; min-width: 0; overflow: hidden; padding: .8rem 1rem; border: 1px solid var(--stroke); border-radius: 14px; background: color-mix(in oklab, var(--m) 6%, rgba(255,255,255,.03)); }
     .message.is-model .bubble { border-top-left-radius: 5px; }
     .message.is-user .bubble { border-color: transparent; border-top-right-radius: 5px; background: var(--accent); color: #fff; }
@@ -11181,16 +11183,35 @@
         return source.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[._-]+|[._-]+$/g, "").slice(0, 80) || "conversation";
       }
 
-      function exportSessionHtml() {
+      // Uploaded model icons are served by the admin, which a file opened from disk cannot
+      // reach: put each one into the export itself. An icon that cannot be fetched leaves
+      // an empty frame instead of a broken image.
+      async function inlineExportIcons(html) {
+        const ICON_IMG = /<img src="(\/admin\/api\/model-icons\/image\/[0-9a-f]{64})"[^>]*>/g;
+        const urls = [...new Set([...html.matchAll(ICON_IMG)].map((match) => match[1]))];
+        const inline = new Map(await Promise.all(urls.map(async (url) => {
+          try {
+            const response = await fetch(url, { credentials: "same-origin", cache: "force-cache" });
+            if (!response.ok) return [url, ""];
+            return [url, `data:image/png;base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`];
+          } catch (_) {
+            return [url, ""];
+          }
+        })));
+        return html.replace(ICON_IMG, (tag, url) => (inline.get(url) ? tag.replace(url, inline.get(url)) : ""));
+      }
+
+      async function exportSessionHtml() {
         if (selectedThreadIsGuarded()) {
           setStatus("Reveal this sensitive conversation before exporting it.", "warn");
           return;
         }
-        const html = buildSessionExportHtml();
-        if (!html) {
+        const built = buildSessionExportHtml();
+        if (!built) {
           setStatus(state.selectedSession ? "No active exchanges to export." : "Select a session first.", "warn");
           return;
         }
+        const html = await inlineExportIcons(built);
         const blob = new Blob([html], { type: "text/html;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");

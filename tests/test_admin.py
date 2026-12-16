@@ -2679,6 +2679,40 @@ def test_session_export_produces_nothing_for_an_unrevealed_sensitive_thread() ->
     assert "SECRET-PAYLOAD" in ordinary
 
 
+@requires_node
+def test_session_export_inlines_uploaded_icons() -> None:
+    """An exported file is opened from disk: uploaded icons must travel inside it."""
+    source = slice_source("async function inlineExportIcons(html)", "async function exportSessionHtml()")
+    good, broken = "a" * 64, "b" * 64
+    result = run_js(
+        """
+        const fetched = [];
+        globalThis.fetch = async (url) => {
+          fetched.push(url);
+          if (url.endsWith(input.broken)) return { ok: false, status: 404 };
+          return { ok: true, arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer };
+        };
+        function bytesToBase64(bytes) { return Buffer.from(bytes).toString("base64"); }
+        """
+        + source
+        + """
+        const img = (id) => `<span class="avatar"><img src="/admin/api/model-icons/image/${id}" alt="" draggable="false"></span>`;
+        inlineExportIcons(img(input.good) + img(input.good) + img(input.broken) + "<p>text</p>")
+          .then((html) => emit({ html, fetched }));
+        """,
+        payload={"good": good, "broken": broken},
+        dom=False,
+    )
+    html = result["html"]
+    assert html.count('src="data:image/png;base64,iVBORw=="') == 2
+    assert "/admin/api/model-icons/image/" not in html
+    assert html.count("<img") == 2  # the icon that could not be fetched leaves an empty frame
+    assert "<p>text</p>" in html
+    assert sorted(result["fetched"]) == sorted(
+        [f"/admin/api/model-icons/image/{good}", f"/admin/api/model-icons/image/{broken}"]
+    )
+
+
 API_401_HARNESS = """
 const demo = { enabled: false };
 const state = { csrfToken: "csrf" };
