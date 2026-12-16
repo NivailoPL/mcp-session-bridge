@@ -1131,6 +1131,15 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
         return str(row["value"]) if row else None
 
+    def list_app_setting_keys(self, prefix: str) -> list[tuple[str, int]]:
+        """(key, updated_at) for every setting whose key starts with ``prefix``."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT key, updated_at FROM app_settings WHERE substr(key, 1, ?) = ?",
+                (len(prefix), prefix),
+            ).fetchall()
+        return [(str(row["key"]), int(row["updated_at"])) for row in rows]
+
     def delete_app_setting(self, key: str) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))

@@ -1555,6 +1555,8 @@
       border: 1px solid color-mix(in oklab, var(--m) 45%, transparent);
     }
     .avatar svg { width: 100%; height: 100%; display: block; }
+    .avatar:has(> img) { padding: 0; overflow: hidden; }
+    .avatar > img { width: 100%; height: 100%; display: block; object-fit: cover; }
     .avatar.sm { width: 28px; height: 28px; border-radius: var(--r-ctrl); padding: 5px; }
     .avatar.xs { width: 22px; height: 22px; border-radius: var(--r-ctrl); padding: 4px; }
 
@@ -2018,6 +2020,10 @@
     .mi-panel-foot { display: flex; justify-content: flex-end; }
     .mi-delete { min-height: var(--h-compact); padding: 0 10px; border-color: transparent; background: transparent; color: var(--danger); font-size: var(--t-meta); }
     .mi-foot { padding: 10px 16px; }
+    .mi-name-row[draggable="true"] { cursor: grab; }
+    .mi-name-row.is-dragging { opacity: .45; }
+    .mi-head.is-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(122,125,240,.45); }
+    .mi-big.avatar:has(> img), .mi-recent.avatar:has(> img) { padding: 0; }
     .mi-add { display: inline-flex; align-items: center; gap: 7px; border-style: dashed; }
     .mi-add svg { width: 14px; height: 14px; }
     @media (max-width: 640px) {
@@ -3701,7 +3707,7 @@
 
       // ---------- shared marks: model voiceprints, group and file pictograms (bridge-identity.js) ----------
       const {
-        modelIdentity, modelMarkSvg, groupIconSvg: iconSvg, sensitiveIconSvg,
+        modelIdentity, modelMarkHtml, groupIconSvg: iconSvg, sensitiveIconSvg,
         fileKindSvg, FILE_KINDS, GROUP_ICON_SVG_ATTRS,
       } = window.BridgeIdentity;
 
@@ -3710,7 +3716,7 @@
         const node = document.createElement("span");
         node.className = "avatar" + (small ? " sm" : "");
         node.style.setProperty("--m", id.color);
-        node.innerHTML = modelMarkSvg(name);
+        node.innerHTML = modelMarkHtml(name);
         node.title = id.label;
         node.setAttribute("aria-hidden", "true");
         return node;
@@ -4815,10 +4821,10 @@
         return node;
       }
 
-      function miMark(seed, color, cls) {
+      function miMark(seed, color, cls, image) {
         const node = miEl("span", `avatar ${cls || ""}`.trim());
         node.style.setProperty("--m", color);
-        node.innerHTML = window.BridgeIdentity.voiceprintSvg(seed);
+        node.innerHTML = window.BridgeIdentity.iconImageHtml(image) || window.BridgeIdentity.voiceprintSvg(seed);
         node.setAttribute("aria-hidden", "true");
         return node;
       }
@@ -4893,9 +4899,10 @@
 
       function miRoll(id) {
         const family = miFamily(id);
-        const recent = [{ seed: family.seed, color: family.color }, ...(miState.recent.get(id) || [])].slice(0, MI_RECENT_MAX);
+        const recent = [{ seed: family.seed, color: family.color, image: family.image }, ...(miState.recent.get(id) || [])].slice(0, MI_RECENT_MAX);
         miState.recent.set(id, recent);
         const colors = MI_PALETTE.filter((color) => color !== family.color);
+        delete family.image;
         family.seed = miRandomSeed();
         family.color = colors[Math.floor(Math.random() * colors.length)];
         miCommit();
@@ -4905,12 +4912,53 @@
         const family = miFamily(id);
         const recent = (miState.recent.get(id) || []).slice();
         const [picked] = recent.splice(index, 1);
-        recent.unshift({ seed: family.seed, color: family.color });
+        recent.unshift({ seed: family.seed, color: family.color, image: family.image });
         miState.recent.set(id, recent.slice(0, MI_RECENT_MAX));
         family.seed = picked.seed;
         family.color = picked.color;
+        if (picked.image) family.image = picked.image; else delete family.image;
         miCommit();
       }
+
+      const MI_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+      const miFileInput = Object.assign(document.createElement("input"), { type: "file", accept: MI_IMAGE_TYPES.join(","), hidden: true });
+      miDom.group.append(miFileInput);
+      let miUploadTarget = "";
+
+      async function miUpload(id, file) {
+        if (!MI_IMAGE_TYPES.includes(file.type)) { miShowNotice("Use a PNG, JPG or WebP image."); return; }
+        if (file.size > MAX_IMAGE_BYTES) { miShowNotice("Image must be at most 10 MB."); return; }
+        miShowNotice("Uploading image…");
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const payload = await api("/admin/api/model-icons/image", {
+            method: "POST",
+            body: JSON.stringify({ filename: file.name, content_base64: bytesToBase64(bytes) }),
+          });
+          const family = miFamily(id);
+          if (!family) return;
+          const recent = [{ seed: family.seed, color: family.color, image: family.image }, ...(miState.recent.get(id) || [])].slice(0, MI_RECENT_MAX);
+          miState.recent.set(id, recent);
+          family.image = payload.image;
+          miShowNotice("");
+          miCommit();
+        } catch (error) {
+          miShowNotice(`Image not uploaded: ${error.message}`);
+        }
+      }
+
+      function miRemoveImage(id) {
+        const family = miFamily(id);
+        miState.recent.set(id, [{ seed: family.seed, color: family.color, image: family.image }, ...(miState.recent.get(id) || [])].slice(0, MI_RECENT_MAX));
+        delete family.image;
+        miCommit();
+      }
+
+      miFileInput.addEventListener("change", () => {
+        const file = miFileInput.files && miFileInput.files[0];
+        miFileInput.value = "";
+        if (file && miUploadTarget) miUpload(miUploadTarget, file);
+      });
 
       function miMove(name, familyId) {
         miState.config.assign = { ...miState.config.assign, [window.BridgeIdentity.normalizeName(name)]: familyId };
@@ -4953,7 +5001,7 @@
         const unsorted = members.filter((row) => !row.familyId);
         miDom.summary.textContent = `${config.families.length} families · ${members.length} names · ${unsorted.length} unsorted`;
         const rows = [
-          { id: "user", kind: "user", name: "You", color: config.user.color, seed: config.user.seed },
+          { id: "user", kind: "user", name: "You", color: config.user.color, seed: config.user.seed, image: config.user.image },
           ...config.families.map((family) => ({ ...family, kind: "family" })),
           { id: "", kind: "unsorted", name: "Unsorted", color: "#8e93a8", seed: window.BridgeIdentity.nameHash("unsorted") },
         ];
@@ -4979,7 +5027,8 @@
         chevron.setAttribute("class", "mi-chevron");
         chevron.setAttribute("aria-hidden", "true");
         chevron.innerHTML = '<path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>';
-        head.append(miMark(row.seed, row.color), title, miEl("span", "mi-count", row.kind === "user" ? "" : names.length === 1 ? "1 name" : `${names.length} names`), chevron);
+        if (row.kind !== "user") head.dataset.miDrop = row.id;
+        head.append(miMark(row.seed, row.color, "", row.image), title, miEl("span", "mi-count", row.kind === "user" ? "" : names.length === 1 ? "1 name" : `${names.length} names`), chevron);
         wrap.append(head);
         if (open) wrap.append(miRenderPanel(row, names));
         return wrap;
@@ -4994,12 +5043,21 @@
           const roll = miEl("button", "primary settings-compact", "Generate");
           roll.type = "button";
           roll.dataset.miRoll = row.id;
-          actions.append(roll);
+          const upload = miEl("button", "ghost settings-compact", row.image ? "Replace image" : "Upload image");
+          upload.type = "button";
+          upload.dataset.miUpload = row.id;
+          actions.append(roll, upload);
+          if (row.image) {
+            const remove = miEl("button", "ghost settings-compact", "Remove image");
+            remove.type = "button";
+            remove.dataset.miRemoveImage = row.id;
+            actions.append(remove);
+          }
           const recentStrip = miEl("div", "mi-strip");
           recentStrip.append(miEl("span", "mi-label", "Recent"));
           const recent = miState.recent.get(row.id) || [];
           recent.forEach((item, index) => {
-            const chip = miMark(item.seed, item.color, "mi-recent");
+            const chip = miMark(item.seed, item.color, "mi-recent", item.image);
             const back = miEl("button", "mi-recent avatar");
             back.type = "button";
             back.style.setProperty("--m", item.color);
@@ -5024,7 +5082,7 @@
             colors.append(swatch);
           }
           side.append(actions, recentStrip, colors);
-          gen.append(miMark(row.seed, row.color, "mi-big"), side);
+          gen.append(miMark(row.seed, row.color, "mi-big", row.image), side);
           panel.append(gen);
         }
         if (row.kind === "family") {
@@ -5053,6 +5111,9 @@
           list.append(miEl("span", "mi-label", "Signed names"));
           for (const member of names) {
             const line = miEl("div", "mi-name-row");
+            line.draggable = true;
+            line.dataset.miDrag = member.name;
+            line.title = "Drag onto another family, or pick one on the right";
             const select = miEl("select");
             select.setAttribute("aria-label", `Move ${member.name} to family`);
             select.dataset.miMove = member.name;
@@ -5103,6 +5164,11 @@
           miCommit();
         } else if (target.dataset.miDelete) {
           miDeleteFamily(target.dataset.miDelete);
+        } else if (target.dataset.miUpload) {
+          miUploadTarget = target.dataset.miUpload;
+          miFileInput.click();
+        } else if (target.dataset.miRemoveImage) {
+          miRemoveImage(target.dataset.miRemoveImage);
         }
       });
       // text fields save when they are left (or Enter), so the row is not redrawn under the cursor
@@ -5123,6 +5189,47 @@
         }
       });
       miDom.add.addEventListener("click", () => { if (miState.config) miAddFamily(); });
+
+      // Drag a signed name onto a family row (or Unsorted); "Move to" does the same by keyboard.
+      const MI_DRAG_TYPE = "application/x-bridge-model-name";
+      let miDragging = "";
+      function miClearDrop() {
+        for (const node of miDom.list.querySelectorAll(".mi-head.is-drop")) node.classList.remove("is-drop");
+      }
+      miDom.list.addEventListener("dragstart", (event) => {
+        const line = event.target.closest("[data-mi-drag]");
+        if (!line) return;
+        miDragging = line.dataset.miDrag;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(MI_DRAG_TYPE, miDragging);
+        event.dataTransfer.setData("text/plain", miDragging);
+        line.classList.add("is-dragging");
+      });
+      miDom.list.addEventListener("dragend", (event) => {
+        event.target.closest?.("[data-mi-drag]")?.classList.remove("is-dragging");
+        miDragging = "";
+        miClearDrop();
+      });
+      miDom.list.addEventListener("dragover", (event) => {
+        const head = event.target.closest("[data-mi-drop]");
+        if (!head || !miDragging) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        if (!head.classList.contains("is-drop")) { miClearDrop(); head.classList.add("is-drop"); }
+      });
+      miDom.list.addEventListener("dragleave", (event) => {
+        const head = event.target.closest("[data-mi-drop]");
+        if (head && !head.contains(event.relatedTarget)) head.classList.remove("is-drop");
+      });
+      miDom.list.addEventListener("drop", (event) => {
+        const head = event.target.closest("[data-mi-drop]");
+        const name = event.dataTransfer.getData(MI_DRAG_TYPE) || miDragging;
+        miClearDrop();
+        if (!head || !name) return;
+        event.preventDefault();
+        miDragging = "";
+        miMove(name, head.dataset.miDrop);
+      });
 
       function selectSettingsTab(name) {
         for (const button of document.querySelectorAll("[data-settings-tab]")) {

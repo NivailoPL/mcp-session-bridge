@@ -111,6 +111,8 @@ svg.i.sm { width: 14px; height: 14px; }
 .cx-avatars .cx-av + .cx-av { margin-left: -7px; }
 .cx-av { position: relative; display: block; width: 38px; height: 38px; border-radius: 11px; padding: 7px; flex: none; color: var(--m); background: linear-gradient(color-mix(in oklab, var(--m) 14%, transparent), color-mix(in oklab, var(--m) 14%, transparent)), var(--card); border: 1px solid color-mix(in oklab, var(--m) 45%, transparent); box-shadow: 0 0 0 2.5px var(--card); }
 .cx-av svg { display: block; width: 100%; height: 100%; }
+.cx-av:has(> img) { padding: 0; overflow: hidden; }
+.cx-av > img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .cx-av.xs { width: 22px; height: 22px; border-radius: 6px; padding: 4px; box-shadow: 0 0 0 2px var(--block); }
 .cx-thumb-text, .cx-thumb-code { position: absolute; inset: 6px; padding: 7px 8px; border-radius: 6px; background: #0d0f14; border: 1px solid rgba(255, 255, 255, .06); overflow: hidden; font-family: "Geist Mono", monospace; font-size: 7.5px; line-height: 1.6; color: var(--muted); white-space: pre; -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
 .cx-thumb-text .h { color: var(--text); font-weight: 500; }

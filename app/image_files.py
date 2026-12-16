@@ -116,3 +116,24 @@ def thumbnail_image_isolated(raw: bytes) -> bytes:
     if process.returncode != 0 or not process.stdout.startswith(b"\xff\xd8"):
         raise ValueError("Thumbnail generation failed")
     return process.stdout
+
+
+ICON_SIDE = 128
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def icon_image_isolated(raw: bytes) -> bytes:
+    """Return a 128 px square PNG for a model icon (JPEG, PNG or WebP in; never SVG)."""
+    if not raw or len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("Image must not be empty and must be at most 10 MB")
+    try:
+        process = subprocess.run(
+            [sys.executable, "-m", "app.image_worker", "--icon", str(ICON_SIDE)],
+            input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=IMAGE_TIMEOUT_SECONDS, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Icon processing timed out") from exc
+    if process.returncode != 0 or not process.stdout.startswith(PNG_SIGNATURE):
+        raise ValueError("Use a PNG, JPG or WebP image")
+    return process.stdout

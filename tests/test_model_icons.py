@@ -226,3 +226,98 @@ def test_model_icons_put_needs_csrf(admin_client) -> None:
     client, _ = admin_client()
     response = client.put("/admin/api/model-icons", json={"config": default_config()})
     assert response.status_code == 403
+
+
+# ---------- uploaded images (stage 2) ----------
+
+import base64  # noqa: E402
+import time  # noqa: E402
+from io import BytesIO  # noqa: E402
+
+from PIL import Image  # noqa: E402
+
+from app.image_files import icon_image_isolated  # noqa: E402
+from app.model_icons import ICON_IMAGE_PREFIX, load_icon_image, store_icon_image  # noqa: E402
+from tests.image_samples import make_image  # noqa: E402
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    with Image.open(BytesIO(data)) as image:
+        assert image.format == "PNG"
+        return image.size
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "WEBP"])
+def test_icon_image_is_a_square_png(fmt: str) -> None:
+    assert _png_size(icon_image_isolated(make_image(fmt, size=(300, 120)))) == (128, 128)
+
+
+def test_icon_image_rejects_svg_and_junk() -> None:
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    for raw in (svg, b"not an image", b""):
+        with pytest.raises(ValueError):
+            icon_image_isolated(raw)
+
+
+def test_config_accepts_only_stored_images(tmp_path: Path) -> None:
+    store = Store(tmp_path / "bridge.db")
+    image_id = store_icon_image(store, icon_image_isolated(make_image()))
+    config = default_config()
+    config["families"][0]["image"] = image_id
+    config["user"]["image"] = image_id
+
+    saved = save_config(store, config)
+    assert saved["families"][0]["image"] == image_id
+    assert saved["user"]["image"] == image_id
+    assert load_icon_image(store, image_id).startswith(b"\x89PNG")
+
+    config["families"][0]["image"] = "0" * 64
+    with pytest.raises(ValueError, match="image"):
+        save_config(store, config)
+    config["families"][0]["image"] = "../etc/passwd"
+    with pytest.raises(ValueError, match="image"):
+        validate_config(config)
+
+
+def test_unused_images_are_dropped_after_a_grace_period(tmp_path: Path, monkeypatch) -> None:
+    store = Store(tmp_path / "bridge.db")
+    def solid(color: str) -> bytes:
+        output = BytesIO()
+        Image.new("RGB", (20, 20), color).save(output, format="PNG")
+        return icon_image_isolated(output.getvalue())
+
+    old, fresh, kept = (store_icon_image(store, solid(color)) for color in ("red", "green", "blue"))
+    # two hours pass; "fresh" is uploaded again just now (time.time is one module for both)
+    real_time = time.time
+    monkeypatch.setattr("app.model_icons.time.time", lambda: real_time() + 7200)
+    store.set_app_setting(ICON_IMAGE_PREFIX + fresh, store.get_app_setting(ICON_IMAGE_PREFIX + fresh))
+    config = default_config()
+    config["families"][0]["image"] = kept
+
+    save_config(store, config)
+
+    assert load_icon_image(store, kept) is not None
+    assert load_icon_image(store, old) is None
+    assert load_icon_image(store, fresh) is not None  # an upload whose config save may still be on its way
+
+
+def test_image_api_uploads_and_serves(load_main, admin_client) -> None:
+    main = load_main()
+    client, csrf = admin_client(main)
+    body = {"filename": "logo.webp", "content_base64": base64.b64encode(make_image("WEBP", size=(64, 64))).decode()}
+
+    uploaded = client.post("/admin/api/model-icons/image", json=body, headers={"x-csrf-token": csrf})
+    assert uploaded.status_code == 200
+    image_id = uploaded.json()["image"]
+
+    served = client.get(f"/admin/api/model-icons/image/{image_id}")
+    assert served.status_code == 200
+    assert served.headers["content-type"] == "image/png"
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert _png_size(served.content) == (128, 128)
+
+    assert client.get(f"/admin/api/model-icons/image/{'0' * 64}").status_code == 404
+    assert client.get("/admin/api/model-icons/image/nothex").status_code == 404
+    assert client.post("/admin/api/model-icons/image", json=body).status_code == 403
+    junk = {"filename": "x.png", "content_base64": base64.b64encode(b"<svg></svg>").decode()}
+    assert client.post("/admin/api/model-icons/image", json=junk, headers={"x-csrf-token": csrf}).status_code == 422

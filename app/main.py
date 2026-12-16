@@ -370,6 +370,16 @@ async def admin_api_model_icons(request: Request) -> Response:
     return await admin.api_model_icons(request)
 
 
+@mcp.custom_route("/admin/api/model-icons/image", methods=["POST"])
+async def admin_api_upload_model_icon_image(request: Request) -> Response:
+    return await admin.api_upload_model_icon_image(request)
+
+
+@mcp.custom_route("/admin/api/model-icons/image/{image_id}", methods=["GET"])
+async def admin_api_model_icon_image(request: Request) -> Response:
+    return await admin.api_model_icon_image(request)
+
+
 @mcp.custom_route("/admin/api/ai-settings", methods=["GET"])
 async def admin_api_ai_settings(request: Request) -> Response:
     return await admin.api_ai_settings(request)

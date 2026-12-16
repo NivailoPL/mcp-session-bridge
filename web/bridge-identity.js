@@ -107,9 +107,19 @@
     return { color: resolveModel(name).color, mono: base.mono, label: base.label };
   }
 
-  // The voiceprint for a model name: its family's chosen seed, or the name's own.
-  function modelMarkSvg(name) {
-    return voiceprintSvg(resolveModel(name).seed);
+  // An uploaded icon is a 128 px PNG the admin serves by its SHA-256 id.
+  const IMAGE_ID = /^[0-9a-f]{64}$/;
+  function iconImageHtml(imageId) {
+    return IMAGE_ID.test(String(imageId || ""))
+      ? `<img src="/admin/api/model-icons/image/${imageId}" alt="" draggable="false">`
+      : "";
+  }
+
+  // The mark for a model name: its family's uploaded image, else its family's
+  // voiceprint seed, else the name's own voiceprint.
+  function modelMarkHtml(name) {
+    const mark = resolveModel(name);
+    return iconImageHtml(mark.image) || voiceprintSvg(mark.seed);
   }
 
   function resolveModel(name) {
@@ -120,11 +130,11 @@
     if (!key || key === UNKNOWN_MODEL) {
       result = { label: label || "Model", color: "#8b8ff8", seed: nameHash(label || "Model"), familyId: null };
     } else if (key === "user" && iconConfig && iconConfig.user) {
-      result = { label: "USER", color: iconConfig.user.color, seed: iconConfig.user.seed, familyId: "user" };
+      result = { label: "USER", color: iconConfig.user.color, seed: iconConfig.user.seed, familyId: "user", image: iconConfig.user.image || null };
     } else {
       const family = iconConfig ? findFamily(key) : null;
       result = family
-        ? { label, color: family.color, seed: family.seed, familyId: family.id }
+        ? { label, color: family.color, seed: family.seed, familyId: family.id, image: family.image || null }
         : { label: keywordIdentity(label).label, color: keywordIdentity(label).color, seed: nameHash(label), familyId: null };
     }
     resolved.set(label, result);
@@ -212,7 +222,8 @@
     normalizeName,
     setConfig,
     resolveModel,
-    modelMarkSvg,
+    modelMarkHtml,
+    iconImageHtml,
     voiceprintSvg,
     GROUP_ICON_SVG_ATTRS,
     groupIconSvg,

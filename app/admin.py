@@ -65,6 +65,7 @@ from app.image_files import (
     ImageWorkerBusyError,
     decode_image_base64,
     run_image_worker,
+    icon_image_isolated,
     thumbnail_image_isolated,
     validate_image_isolated,
 )
@@ -100,6 +101,7 @@ from app.conversation_export import ExportInProgressError, export_database_to_ma
 from app.model_icons import load_config as load_model_icons
 from app.model_icons import normalize_name as normalize_model_name
 from app.model_icons import save_config as save_model_icons
+from app.model_icons import load_icon_image, store_icon_image
 from app.storage import (
     MAX_SESSION_FILE_BYTES,
     ExchangeRecord,
@@ -362,6 +364,45 @@ class AdminHandlers:
         except ValueError as exc:
             return self._json_error(str(exc), status_code=400)
         return JSONResponse({"ok": True, "config": config}, headers=self._no_store_headers())
+
+    async def api_upload_model_icon_image(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        try:
+            raw = decode_image_base64(payload.get("content_base64"))
+            png = await run_image_worker(icon_image_isolated, raw)
+        except ImageWorkerBusyError as exc:
+            return JSONResponse(
+                {"ok": False, "error": str(exc)},
+                status_code=503,
+                headers={**self._no_store_headers(), "Retry-After": "2"},
+            )
+        except ValueError as exc:
+            return self._json_error(str(exc), status_code=422)
+        image_id = await asyncio.to_thread(store_icon_image, self.store, png)
+        return JSONResponse({"ok": True, "image": image_id}, headers=self._no_store_headers())
+
+    async def api_model_icon_image(self, request: Request) -> Response:
+        _, error = self._require_admin(request)
+        if error:
+            return error
+        image_id = str(request.path_params.get("image_id", ""))
+        png = await asyncio.to_thread(load_icon_image, self.store, image_id)
+        if png is None:
+            return self._json_error("Unknown icon image.", status_code=404)
+        return Response(
+            png,
+            media_type="image/png",
+            headers={
+                # the id is the SHA-256 of these bytes, so they never change
+                "Cache-Control": "private, max-age=31536000, immutable",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     async def api_ai_settings(self, request: Request) -> Response:
         _, error = self._require_admin(request)

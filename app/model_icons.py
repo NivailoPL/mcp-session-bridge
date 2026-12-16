@@ -14,9 +14,13 @@ only keeps the config valid.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import json
 import logging
 import re
+import time
 from typing import Any
 
 MODEL_ICONS_SETTING_KEY = "model_icons"
@@ -32,6 +36,14 @@ MAX_SEED = 2**32 - 1
 
 _FAMILY_ID = re.compile(r"[a-z0-9_-]{1,40}")
 _COLOR = re.compile(r"#[0-9a-f]{6}")
+_IMAGE_ID = re.compile(r"[0-9a-f]{64}")
+
+# Uploaded icons: 128 px PNGs from app.image_files.icon_image_isolated, one
+# app_settings row each, keyed by the SHA-256 of the PNG.
+ICON_IMAGE_PREFIX = "model_icons.image."
+# An upload is saved before the config that points at it; keep unreferenced
+# images this long so a config save still on its way never loses its image.
+UNUSED_IMAGE_GRACE_SECONDS = 3600
 
 USER_COLOR = "#6366f1"
 
@@ -91,6 +103,20 @@ def _seed(value: Any, where: str) -> int:
     return value
 
 
+def _image(value: Any, where: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _IMAGE_ID.fullmatch(value):
+        raise ValueError(f"{where}: image must be an uploaded image id.")
+    return value
+
+
+def _with_image(entry: dict[str, Any], image: str | None) -> dict[str, Any]:
+    if image:
+        entry["image"] = image
+    return entry
+
+
 def _keywords(value: Any, where: str) -> list[str]:
     if not isinstance(value, list) or len(value) > MAX_KEYWORDS:
         raise ValueError(f"{where}: keywords must be a list of at most {MAX_KEYWORDS}.")
@@ -116,7 +142,10 @@ def validate_config(raw: Any) -> dict[str, Any]:
     user = raw.get("user")
     if not isinstance(user, dict):
         raise ValueError("user must be an object.")
-    clean_user = {"seed": _seed(user.get("seed"), "user"), "color": _color(user.get("color"), "user")}
+    clean_user = _with_image(
+        {"seed": _seed(user.get("seed"), "user"), "color": _color(user.get("color"), "user")},
+        _image(user.get("image"), "user"),
+    )
 
     families = raw.get("families")
     if not isinstance(families, list) or len(families) > MAX_FAMILIES:
@@ -137,13 +166,16 @@ def validate_config(raw: Any) -> dict[str, Any]:
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_FAMILY_NAME_CHARS:
             raise ValueError(f"{where}: name must be 1-{MAX_FAMILY_NAME_CHARS} characters.")
         clean_families.append(
-            {
-                "id": family_id,
-                "name": name.strip(),
-                "color": _color(family.get("color"), where),
-                "seed": _seed(family.get("seed"), where),
-                "keywords": _keywords(family.get("keywords", []), where),
-            }
+            _with_image(
+                {
+                    "id": family_id,
+                    "name": name.strip(),
+                    "color": _color(family.get("color"), where),
+                    "seed": _seed(family.get("seed"), where),
+                    "keywords": _keywords(family.get("keywords", []), where),
+                },
+                _image(family.get("image"), where),
+            )
         )
 
     assign = raw.get("assign", {})
@@ -174,7 +206,42 @@ def load_config(store: Any) -> dict[str, Any]:
         return default_config()
 
 
+def _images_in(config: dict[str, Any]) -> set[str]:
+    return {entry["image"] for entry in [config["user"], *config["families"]] if entry.get("image")}
+
+
 def save_config(store: Any, raw: Any) -> dict[str, Any]:
     config = validate_config(raw)
+    used = _images_in(config)
+    for image_id in used:
+        if store.get_app_setting(ICON_IMAGE_PREFIX + image_id) is None:
+            raise ValueError("An image in this config was never uploaded; upload it again.")
     store.set_app_setting(MODEL_ICONS_SETTING_KEY, json.dumps(config, separators=(",", ":")))
+    _drop_unused_images(store, used)
     return config
+
+
+def _drop_unused_images(store: Any, used: set[str]) -> None:
+    cutoff = time.time() - UNUSED_IMAGE_GRACE_SECONDS
+    for key, updated_at in store.list_app_setting_keys(ICON_IMAGE_PREFIX):
+        if key[len(ICON_IMAGE_PREFIX):] not in used and updated_at < cutoff:
+            store.delete_app_setting(key)
+
+
+def store_icon_image(store: Any, png: bytes) -> str:
+    """Keep a processed icon PNG and return its id (the SHA-256 of its bytes)."""
+    image_id = hashlib.sha256(png).hexdigest()
+    store.set_app_setting(ICON_IMAGE_PREFIX + image_id, base64.b64encode(png).decode("ascii"))
+    return image_id
+
+
+def load_icon_image(store: Any, image_id: str) -> bytes | None:
+    if not isinstance(image_id, str) or not _IMAGE_ID.fullmatch(image_id):
+        return None
+    stored = store.get_app_setting(ICON_IMAGE_PREFIX + image_id)
+    if stored is None:
+        return None
+    try:
+        return base64.b64decode(stored, validate=True)
+    except (ValueError, binascii.Error):
+        return None
