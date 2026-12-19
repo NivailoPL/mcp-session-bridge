@@ -678,6 +678,10 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             self._ensure_column(conn, "sessions", "title_source", "TEXT")
             # Until when the owner reopened a closed session; NULL when never reopened.
             self._ensure_column(conn, "sessions", "reopened_until", "INTEGER")
+            # The owner's session-state decision ("paused" or "done") and when it was made;
+            # NULL means no decision. Expiring and Expired are derived (app.session_states).
+            self._ensure_column(conn, "sessions", "state", "TEXT")
+            self._ensure_column(conn, "sessions", "state_set_at", "INTEGER")
             self._ensure_column(conn, "session_groups", "is_sensitive", "INTEGER NOT NULL DEFAULT 0")
             # The owner's one-line note on what the group is for; empty when unset.
             self._ensure_column(conn, "session_groups", "description", "TEXT NOT NULL DEFAULT ''")
@@ -3143,6 +3147,8 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             s.group_id,
             s.pinned_at,
             s.reopened_until,
+            s.state,
+            s.state_set_at,
             COALESCE(
                 MAX(CASE WHEN e.deleted_at IS NULL THEN COALESCE(e.assistant_created_at, e.created_at) END),
                 s.created_at
@@ -3160,6 +3166,8 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             "group_id": row["group_id"] or UNCATEGORIZED_GROUP_ID,
             "pinned": row["pinned_at"] is not None,
             "reopened_until": row["reopened_until"],
+            "state": row["state"],
+            "state_set_at": row["state_set_at"],
             "last_turn_at": row["last_turn_at"],
             "last_exchange_id": row["last_exchange_id"],
             "exchange_count": row["exchange_count"] or 0,
@@ -3177,6 +3185,20 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 self._ACTIVITY_SQL + " WHERE s.session_id = ? GROUP BY s.session_id", (session_id,)
             ).fetchone()
         return self._activity_from_row(row) if row else None
+
+    def set_session_state(self, session_id: str, state: str | None, *, now: int | None = None) -> None:
+        """Store the owner's decision: "paused", "done", or None to clear it."""
+        if state not in (None, "paused", "done"):
+            raise ValueError("state must be paused, done or None")
+        stamp = int(now if now is not None else time.time()) if state else None
+        # A decision is housekeeping, not activity, so updated_at stays put.
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE sessions SET state = ?, state_set_at = ? WHERE session_id = ?",
+                (state, stamp, session_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError(f"Unknown session_id: {session_id}")
 
     def set_session_reopened_until(self, session_id: str, until: int | None) -> None:
         # Reopening is housekeeping, not activity, so updated_at stays put.
