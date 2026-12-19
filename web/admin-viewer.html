@@ -1901,13 +1901,15 @@
     }
 
     /* nav: every tab says whether it needs you before you open it */
-    .settings-tabs { display: grid; align-content: start; gap: .25rem; padding: .9rem .75rem; border-right: 1px solid var(--stroke-soft); }
+    /* one fixed track: a long label or a dirty dot can never widen the column or shift the other rows */
+    .settings-tabs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .25rem; padding: .9rem .75rem; border-right: 1px solid var(--stroke-soft); }
     .settings-tabs button { justify-content: space-between; min-height: 34px; padding: 0 10px; border-color: transparent; background: transparent; color: var(--text-2); }
     .settings-tabs button.is-active { color: var(--accent-ink); border-color: rgba(122,125,240,.32); background: var(--accent-soft); }
     /* The tab column is narrow: a compact Exp. tag keeps label, tag and hint on one line. */
-    .settings-tabs button > span:first-child { white-space: nowrap; }
+    .settings-tabs button { min-width: 0; }
+    .settings-tabs button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .settings-tabs .exp-tag { padding: 1px 5px; font-size: 9px; }
-    .settings-tab-meta { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
+    .settings-tab-meta { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .4rem; }
     .settings-tab-hint { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--t-label); font-weight: 600; white-space: nowrap; }
     .settings-tab-hint:empty { display: none; }
     .settings-tab-hint[data-tone]::after { content: ""; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--muted); }
@@ -2977,7 +2979,7 @@
         <button type="button" data-settings-tab="titles"><span>Titles</span><span class="settings-tab-meta"><span id="settingsHintTitles" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="strands"><span>Chapters</span><span class="settings-tab-meta"><span id="settingsHintStrands" class="settings-tab-hint"></span></span></button>
         <button type="button" data-settings-tab="topics"><span>Topics</span><span class="settings-tab-meta"><span id="settingsHintTopics" class="settings-tab-hint"></span></span></button>
-        <button type="button" data-settings-tab="states"><span>Session states <span class="exp-tag" title="Experimental: may still change">Exp.</span></span><span class="settings-tab-meta"><span id="settingsHintStates" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
+        <button type="button" data-settings-tab="states"><span>States <span class="exp-tag" title="Experimental: may still change">Exp.</span></span><span class="settings-tab-meta"><span id="settingsHintStates" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="semantic"><span>Semantic</span><span class="settings-tab-meta"><span id="settingsHintSearch" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
       </nav>
       <div class="settings-body">
