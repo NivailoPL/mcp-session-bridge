@@ -103,7 +103,8 @@ def default_settings() -> dict[str, Any]:
         "expire_after_days": 30,
         "decide_within_days": 7,
         "paused_ask_again_days": 90,
-        "group_ids": None,
+        # Groups whose sessions never expire; a new group expires like the rest until it is added here.
+        "never_expire_group_ids": [],
         "map_enabled": True,
         "map_active_limit": 10,
         "map_paused_window": None,
@@ -136,7 +137,8 @@ def read_settings(raw: str | None, legacy_raw: str | None = None) -> dict[str, A
         legacy = _loads(legacy_raw) or {}
         values = {
             key: legacy[old] for key, old in
-            (("enabled", "enabled"), ("expire_after_days", "close_after_days"), ("group_ids", "group_ids"))
+            # Summaries kept a list of groups that close; the new list is the opposite, so it is not carried.
+            (("enabled", "enabled"), ("expire_after_days", "close_after_days"))
             if old in legacy
         }
     # One value at a time, so a single unreadable value keeps its default instead of losing the rest.
@@ -168,13 +170,11 @@ def validate_settings(payload: Any, current: dict[str, Any]) -> dict[str, Any]:
                 shown = ", ".join("none" if choice is None else str(choice) for choice in choices)
                 raise StateError(f"{key} must be one of {shown}.", code="settings_invalid")
             result[key] = payload[key]
-    if "group_ids" in payload:
-        group_ids = payload["group_ids"]
-        if group_ids is not None and (
-            not isinstance(group_ids, list) or not all(isinstance(item, str) and item for item in group_ids)
-        ):
-            raise StateError("group_ids must be a list of group IDs or null for all groups.", code="settings_invalid")
-        result["group_ids"] = list(dict.fromkeys(group_ids)) if group_ids is not None else None
+    if "never_expire_group_ids" in payload:
+        group_ids = payload["never_expire_group_ids"]
+        if not isinstance(group_ids, list) or not all(isinstance(item, str) and item for item in group_ids):
+            raise StateError("never_expire_group_ids must be a list of group IDs.", code="settings_invalid")
+        result["never_expire_group_ids"] = list(dict.fromkeys(group_ids))
     if "note_model" in payload:
         model = payload["note_model"]
         if not isinstance(model, str) or len(model.strip()) > NOTE_MODEL_MAX_CHARS:
@@ -219,7 +219,7 @@ def session_state(
     active = {"state": ACTIVE, "since": None, "changes_at": None}
     if not settings["enabled"]:
         return active
-    if settings["group_ids"] is not None and group_id not in settings["group_ids"]:
+    if group_id in settings["never_expire_group_ids"]:
         return active
     if pinned:
         return active

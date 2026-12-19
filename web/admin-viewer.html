@@ -3438,7 +3438,7 @@
         <section data-settings-panel="states" class="settings-panel" hidden>
           <div class="settings-panel-head">
             <h4>Session states <span class="exp-tag" title="Experimental: may still change">Exp.</span></h4>
-            <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Session states" aria-describedby="settingsHelpStates">?</button><span id="settingsHelpStates" class="context-help-box" role="tooltip">A session with no new exchange for the time below waits in the Expiring strip: Keep active, Pause or Done. Without an answer it turns Expired; nothing has to be ticked off. Done and Expired sessions are read-only for models. Each session that leaves Active gets one short note for models, written by Codex while Runs models is on. Changing states spends no tokens.</span></span>
+            <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Session states" aria-describedby="settingsHelpStates">?</button><span id="settingsHelpStates" class="context-help-box" role="tooltip">A session with no new exchange for the time below waits in the Expiring strip: Keep active, Pause or Done. Without an answer it turns Expired; nothing has to be ticked off. Pinned sessions never expire. Done and Expired sessions are read-only for models. Each session that leaves Active gets one short note for models, written by Codex while Runs models is on. Changing states spends no tokens.</span></span>
           </div>
           <label id="statesFeatureCard" class="feature-switch-card" data-settings-instant>
             <input id="statesEnabled" class="settings-switch-input is-green" type="checkbox" role="switch" aria-describedby="statesEnabledNote">
@@ -3462,7 +3462,7 @@
               <div class="settings-item-control"><select id="statesAskAgain"></select></div>
             </div>
             <div class="settings-item settings-item-stack">
-              <div class="settings-item-label"><span class="settings-item-title">Groups</span><span class="settings-item-sub">Sessions in other groups never expire. Pinned sessions never expire.</span></div>
+              <div class="settings-item-label"><span class="settings-item-title">Groups</span><span class="settings-item-sub">Sessions in these groups will never expire:</span></div>
               <div id="statesGroups" class="rag-group-list"></div>
             </div>
           </section>
@@ -10990,7 +10990,7 @@
           dom[field].value = states[key] == null ? "none" : String(states[key]);
         }
         dom.mapEnabled.checked = states.map_enabled !== false;
-        const chosen = states.group_ids;
+        const never = states.never_expire_group_ids || [];
         dom.groups.replaceChildren(...groups.map((group) => {
           // same chips as Search › groups
           const option = document.createElement("label");
@@ -10999,7 +10999,7 @@
           const box = document.createElement("input");
           box.type = "checkbox";
           box.value = group.group_id;
-          box.checked = chosen == null || chosen.includes(group.group_id);
+          box.checked = never.includes(group.group_id);
           const icon = document.createElement("span");
           icon.innerHTML = iconSvg(group.icon_key || "folder");
           option.append(box, icon, spanCls("rag-group-name", group.name || group.group_id));
@@ -11047,7 +11047,7 @@
         const boxes = [...dom.groups.querySelectorAll("input[type=checkbox]")];
         const picked = boxes.filter((box) => box.checked).map((box) => box.value);
         const payload = {
-          group_ids: picked.length === boxes.length ? null : picked,
+          never_expire_group_ids: picked,
           map_enabled: dom.mapEnabled.checked,
           note_model: dom.noteModel.value.trim(),
           note_effort: dom.noteEffort.value,

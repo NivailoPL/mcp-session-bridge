@@ -107,8 +107,8 @@ def test_done_stays_done():
 
 def test_off_scope_and_pins_keep_sessions_active():
     assert state_of(rule(enabled=False), days_ago=500)["state"] == ACTIVE
-    assert state_of(rule(group_ids=["other"]), days_ago=500)["state"] == ACTIVE
-    assert state_of(rule(group_ids=["work"]), days_ago=500)["state"] == EXPIRED
+    assert state_of(rule(never_expire_group_ids=["work"]), days_ago=500)["state"] == ACTIVE
+    assert state_of(rule(never_expire_group_ids=["other"]), days_ago=500)["state"] == EXPIRED
     assert state_of(days_ago=500, pinned=True)["state"] == ACTIVE
 
 
@@ -159,7 +159,8 @@ def test_the_summaries_choices_carry_over_once():
     carried = read_settings(None, legacy)
     assert carried["enabled"] is True
     assert carried["expire_after_days"] == 14
-    assert carried["group_ids"] == ["work"]
+    # Summaries listed groups that close; the new list is groups that never expire, so it starts empty
+    assert carried["never_expire_group_ids"] == []
     assert "close_after_days" not in carried and "card_color" not in carried
     # once the new settings exist, the old ones are ignored
     assert read_settings(json.dumps({"enabled": False}), legacy)["enabled"] is False
@@ -183,8 +184,9 @@ def test_one_unreadable_stored_value_keeps_its_default_only():
         {"map_max_days": 365},
         {"active_chapters": 4},
         {"enabled": "yes"},
-        {"group_ids": "work"},
-        {"group_ids": [""]},
+        {"never_expire_group_ids": "work"},
+        {"never_expire_group_ids": [""]},
+        {"never_expire_group_ids": None},
         {"note_model": True},
         {"note_model": "x" * 97},
         {"note_effort": "extreme"},
@@ -202,13 +204,13 @@ def test_settings_validation_accepts_every_choice():
             "enabled": True, "expire_after_days": 90, "decide_within_days": 14, "paused_ask_again_days": None,
             "map_active_limit": None, "map_paused_window": 30, "map_done_window": 30, "map_expired_window": 90,
             "map_max_days": 180, "active_chapters": None, "note_model": "  gpt-6-luna  ", "note_effort": "medium",
-            "group_ids": ["a", "a", "b"],
+            "never_expire_group_ids": ["a", "a", "b"],
         },
         default_settings(),
     )
     assert settings["paused_ask_again_days"] is None
     assert settings["note_model"] == "gpt-6-luna"
-    assert settings["group_ids"] == ["a", "b"]
+    assert settings["never_expire_group_ids"] == ["a", "b"]
 
 
 def test_first_save_retires_the_summaries_prototype(tmp_path):
