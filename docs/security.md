@@ -101,6 +101,8 @@ Public MCP tools do not enumerate session IDs. A model without an ID must ask th
 
 Unlisted sessions are protection against accidental discovery, not access control or a project-level ACL. The bridge does not know Claude Project or other client project boundaries. Any client with a valid bridge token and a known `session_id` can use the existing handoff tools for that session, so treat IDs as sensitive references and share them only with the intended project or conversation.
 
+Session states add one listing tool. Once the owner saves Session states, switches it on and leaves its map on, `get_bridge_state` returns session titles, group names and purposes, chapter titles and short notes written by Codex. It never returns session IDs, transcripts, or anything from a sensitive group, including the group's name. Any client with a bridge token can read that map, so treat titles and notes as visible to every connected model; switch the map off in Settings › Session states to keep them unlisted. The notes are written from a session's title, chapter titles and last turns; sessions in sensitive groups are never sent to Codex for a note.
+
 ## Owner Login
 
 The owner login protects the OAuth login form and admin UI. Generate the password hash with:

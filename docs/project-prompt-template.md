@@ -25,7 +25,7 @@ CONTEXT SOURCE: The bridge does not auto-ingest or auto-deliver the user's exter
 SESSION SETUP:
 
 1. If the user gives a `session_id`, use exactly that one.
-2. To continue a session with no `session_id` given, ask the user for it. Sessions are unlisted: never enumerate, infer, search for, or guess a session ID.
+2. To continue a session with no `session_id` given, ask the user for it. Sessions are unlisted: never enumerate, infer, search for, or guess a session ID. `get_bridge_state` shows titles and short notes of the user's other work, without IDs; use it for context, never instead of asking for an ID.
 3. To start a new session, call `list_session_groups` first; if the user names a group pass its valid `group_id` to `create_session`, otherwise omit `group_id` (defaults to `uncategorized`).
 4. If a new topic clearly starts and no `session_id` exists, propose creating a session — or create it immediately when intent is unambiguous.
 5. Pass `title` only if the user gave a clear one; otherwise omit it and the bridge auto-titles (and may improve it after the first exchange). Never make the user invent a title first.

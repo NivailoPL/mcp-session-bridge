@@ -58,6 +58,8 @@ authorise only the harnesses you choose to trust.
 
 Sessions are not listable from outside. They cannot be enumerated or guessed. If
 you have the ID you have the thread; if you do not, there is nothing to find.
+If you switch on Session states, connected models also see a short map of your
+work (titles and one- or two-sentence notes), still without IDs.
 
 Set up a project in your harness with a prompt template for these conversations.
 One ships with the repo — [docs/project-prompt-template.md](docs/project-prompt-template.md).

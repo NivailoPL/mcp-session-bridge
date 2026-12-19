@@ -8,7 +8,7 @@ For model clients that support project/system prompts, use the full prompt templ
 
 ## Short Protocol
 
-Sessions are unlisted. If a continuing conversation has no `session_id`, ask the user for it; never enumerate, infer, search for, or guess session IDs. Creating a new session is the only no-ID flow exposed through MCP.
+Sessions are unlisted. If a continuing conversation has no `session_id`, ask the user for it; never enumerate, infer, search for, or guess session IDs. Creating a new session is the only no-ID flow exposed through MCP. `get_bridge_state` is the one listing tool: when the owner has switched it on, it returns titles with short notes or chapter titles, never IDs. Use it for context on the user's other work; to read a session, still ask the user for its ID.
 
 When a `session_id` is known:
 
