@@ -23,6 +23,7 @@ execution: code
 
 - 2026-12-19: plan written after the owner accepted the mockup.
 - 2026-12-19: phase 1 implemented (U1–U4) in `app/session_states.py`. Deviation: `app/session_summaries.py` stays in place until U7, so the running app keeps working between phases; it now ignores note rows (rows with a `kind`). Handoff: the note queue runs only once Session states has been saved, and the first save retires the Summaries settings, so the two never run together. Notes for states that began before that first save (`session_states.notes_from`) are left to Fill notes, so switching on never back-fills by itself. Fill notes respects Runs models, like Fill now for chapters. Sentence counting ignores common Polish and English abbreviations and decimals.
+- 2026-12-19: phase 2 implemented (U5, U6). Deviation: `SERVER_INSTRUCTIONS` is capped at 512 characters by a publication test and already uses 506, so "when to call" lives in the `get_bridge_state` tool description instead. Paused sessions are always listed (a deliberate shelf, not hidden by `days`); Done and Expired use the smaller of their window and `days`. A new exchange clears a stored Paused decision explicitly. README's "Nothing is summarised" is untouched, waiting for the owner's wording.
 
 ---
 
