@@ -445,7 +445,26 @@ def build_database() -> tuple[int, int]:
 
         seed_harness_tests(store, clock, real_now)
 
+    seed_session_states(store)
     return len(SESSIONS), exchange_count
+
+
+def seed_session_states(store: Store) -> None:
+    """Session states on with short windows, so the 21-day demo shows Expiring, Paused, Done and Expired."""
+    from app.session_states import SessionStates
+
+    SessionStates(store).save_settings({"enabled": True, "expire_after_days": 7, "decide_within_days": 7})
+    notes = {
+        SESSIONS[0]["session_id"]: ("paused", "A planning thread about the product roadmap. It stopped before the Q2 priorities were ranked; pricing is still open."),
+        SESSIONS[1]["session_id"]: ("done", "A conversation about the demo workspace setup. It ended with a working import and agreed file limits."),
+    }
+    for session_id, (kind, content) in notes.items():
+        store.set_session_state(session_id, kind)
+        store.finish_session_summary(
+            session_id, content, upto_exchange_id=store.list_exchanges(session_id)[-1].exchange_id,
+            exchange_count=len(store.list_exchanges(session_id)), model="gpt-6-luna", prompt_hash="demo",
+            estimated_tokens=0, kind=kind,
+        )
 
 
 # Realistic Lab behaviors for Settings > MCP > Harness limits demo:

@@ -13,7 +13,7 @@ MCP Session Bridge is a shared notebook between models. It keeps one conversatio
 in one durable place, so any assistant you connect can read the whole thread and
 add to it.
 
-Nothing is summarised. Nothing leaves your server.
+Your threads stay whole: notes are extra, never a replacement. Nothing leaves your server.
 
 ![Version](https://img.shields.io/badge/version-2026.10.1-6C5CF2)
 ![License](https://img.shields.io/badge/license-MIT-6C5CF2)

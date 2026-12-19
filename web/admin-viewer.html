@@ -55,6 +55,9 @@
       --warn: #fbbf24;
       --warn-soft: rgba(251, 191, 36, .1);
       --ok: #34d399;
+      /* session states: the Expiring strip invites, it does not warn, so it is not --warn */
+      --expiring: #e879f9;
+      --expiring-ink: #f0abfc;
 
       /* radii - 4 steps */
       --r-xs: 6px;
@@ -378,6 +381,49 @@
     .session-pinned + .session-date-heading { margin-top: 14px; }
     .session-actions button.is-on { color: var(--accent-ink); }
 
+    /* Expiring: quiet sessions waiting for Keep active, Pause or Done; Expired is the fallback */
+    .session-strip {
+      grid-column: 1 / -1;
+      margin: 12px 10px 6px;
+      overflow: clip;
+      border: 1px solid color-mix(in oklab, var(--expiring) 50%, transparent);
+      border-radius: var(--r-card);
+      background: color-mix(in oklab, var(--expiring) 9%, transparent);
+    }
+    .session-strip-heading {
+      display: flex; align-items: center; gap: 6px;
+      margin: 0; padding: 9px 14px 4px;
+      color: var(--expiring-ink);
+      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: var(--t-label); font-weight: 500; letter-spacing: .09em; line-height: 1.2; text-transform: uppercase;
+    }
+    .session-strip-heading svg { width: 12px; height: 12px; }
+    .strip-card { padding: 8px 14px 10px; }
+    .strip-card .session-meta-line { color: var(--muted); }
+    .strip-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0 0 28px; }
+    .strip-choices button {
+      min-height: var(--h-ctrl); padding: 0 6px; gap: 5px;
+      border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--r-ctrl);
+      background: rgba(255, 255, 255, .04); color: var(--text-2);
+      font-size: var(--t-meta); font-weight: 700; white-space: nowrap;
+    }
+    .strip-choices button:hover { background: rgba(255, 255, 255, .1); color: #f0f1f6; }
+    .strip-choices svg { width: 13px; height: 13px; flex: 0 0 auto; }
+    .strip-undo {
+      display: flex; align-items: center; gap: 10px;
+      margin: 4px 10px 10px; padding: 6px 6px 6px 12px;
+      border: 1px solid var(--stroke-strong); border-radius: 10px;
+      background: #181b24; font-size: var(--t-ctrl);
+    }
+    .strip-undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .strip-undo button { min-height: 30px; padding: 0 12px; border: 1px solid var(--stroke-strong); border-radius: var(--r-ctrl); background: transparent; font-weight: 700; }
+    .strip-foot { padding: 2px 14px 10px; color: var(--muted); font-size: var(--t-meta); }
+    .session-button.is-expired { opacity: .5; filter: grayscale(1); }
+    .session-button.is-done .session-title { color: #bcd6ea; }
+    .session-meta-line.is-expiring { color: var(--expiring-ink); }
+    .session-meta-line.is-paused { color: var(--accent-ink); }
+    .session-meta-line .state-glyph { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
+
     .session-button {
       position: relative;
       display: block;
@@ -540,6 +586,34 @@
       font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-label); font-weight: 500; letter-spacing: .12em;
     }
     .session-closed-chip[hidden] { display: none; }
+    .session-closed-chip[data-state="active"] { border-color: rgba(52, 211, 153, .6); background: rgba(52, 211, 153, .12); color: #c9f3e2; }
+    .session-closed-chip[data-state="expiring"] { border-color: color-mix(in oklab, var(--expiring) 60%, transparent); background: color-mix(in oklab, var(--expiring) 14%, transparent); color: var(--expiring-ink); }
+    .session-closed-chip[data-state="paused"] { border-color: rgba(122, 125, 240, .7); background: rgba(99, 102, 241, .18); color: #d5d6fb; }
+    .session-closed-chip[data-state="expired"] { border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .05); color: var(--muted); }
+    .session-closed-chip svg { width: 13px; height: 13px; }
+    .session-closed-chip .chip-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ok); }
+    .session-state-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .session-state-line[hidden] { display: none; }
+    .session-state-line .session-closed-chip { margin-right: 0; }
+    .session-state-wrap { position: relative; flex: 0 0 auto; }
+    .session-state-button { min-height: 26px; padding: 0 8px 0 10px; gap: 4px; border: 1px solid var(--stroke); border-radius: var(--r-pill); background: transparent; color: var(--text-2); font-size: var(--t-label); font-weight: 700; }
+    .session-state-button:hover { background: var(--glass-3); }
+    .session-state-button svg { width: 12px; height: 12px; }
+    .session-state-button[hidden], .session-state-menu[hidden] { display: none; }
+    .session-state-menu {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+      display: grid; gap: 2px; width: 230px; padding: 6px;
+      border: 1px solid var(--stroke-strong); border-radius: 10px; background: #181b24; box-shadow: var(--shadow-pop);
+    }
+    .session-state-menu button { justify-content: space-between; min-height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; font-size: var(--t-ctrl); font-weight: 600; }
+    .session-state-menu button:hover { background: var(--glass-3); }
+    .session-state-menu .menu-check { color: var(--accent-ink); }
+    .session-state-menu p { margin: 4px 0 0; padding: 6px 10px 2px; border-top: 1px solid var(--stroke); color: var(--muted); font-size: var(--t-meta); }
+    .note-editor { display: grid; gap: 8px; }
+    .note-editor textarea { width: 100%; min-height: 96px; padding: 10px; border: 1px solid rgba(11, 34, 51, .3); border-radius: var(--r-ctrl); background: rgba(255, 255, 255, .55); color: inherit; font: inherit; font-size: 15px; resize: vertical; }
+    .note-editor-row { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); }
+    .note-editor-row .spacer { flex: 1; }
+    .note-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
     .session-closed-chip .closed-check { width: 14px; height: 14px; }
     .closed-check { display: block; width: 13px; height: 13px; flex: 0 0 auto; }
     .session-meta-line.is-closed .closed-check { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
@@ -574,14 +648,6 @@
     .thread-sensitive-content.has-summary .side-rail > :not(.summary-dock) { opacity: .3; pointer-events: none; }
     .summary-layer { position: absolute; inset: 0; z-index: 11; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 24px 22px; box-sizing: border-box; }
     .summary-layer > .summary-card { flex: 0 1 auto; }
-    .summary-reopen {
-      position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 13px;
-      border: 1px solid rgba(169, 196, 220, .45); border-radius: var(--r-pill); background: rgba(17, 19, 26, .88);
-      color: #cfe3f2; font-size: var(--t-meta); font-weight: 600; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, .8);
-    }
-    .summary-reopen:hover { border-color: rgba(169, 196, 220, .8); background: rgba(24, 28, 38, .95); color: #e6f2fa; }
-    .summary-reopen[hidden] { display: none; }
-    .summary-reopen svg { width: 13px; height: 13px; }
     .summary-layer[hidden] { display: none; }
     .summary-scrim { position: absolute; inset: 0; background: rgba(10, 12, 16, .55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
     .summary-card {
@@ -646,28 +712,6 @@
     }
     .summary-card .summary-link:hover { background: none; }
 
-    /* Settings › Summaries */
-    .summary-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 30rem; align-self: flex-start; }
-    .summary-swatch { position: relative; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--stroke); border-radius: var(--r-card); background: rgba(0, 0, 0, .2); cursor: pointer; }
-    .summary-swatch:has(input:checked) { border-color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent-2); }
-    .summary-swatch input { position: absolute; opacity: 0; pointer-events: none; }
-    .summary-swatch:has(input:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-    .summary-swatch-card { display: grid; gap: 6px; padding: 10px 12px; border-radius: 9px; }
-    .summary-swatch-card b { font-size: 12px; font-weight: 800; }
-    .summary-swatch-card i { display: block; height: 6px; border-radius: 3px; background: currentColor; opacity: .25; }
-    .summary-swatch-card i:nth-child(3) { width: 74%; }
-    .summary-swatch-card i:nth-child(4) { width: 52%; }
-    .summary-swatch-name { display: flex; justify-content: space-between; font-size: var(--t-ctrl); font-weight: 600; }
-    .summary-swatch-name span { color: var(--muted); font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-label); }
-    .summary-base-prompt {
-      display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px;
-      border: 1px dashed var(--stroke-strong); border-radius: var(--r-ctrl); background: rgba(255, 255, 255, .02);
-      color: var(--text-2); font-family: "Geist Mono", ui-monospace, monospace; font-size: 12.5px;
-    }
-    .summary-base-prompt svg { width: 13px; height: 13px; color: var(--faint-ink); flex: 0 0 auto; }
-    .summary-prompt-stack { display: grid; gap: 8px; width: 100%; }
-    .summary-prompt-stack textarea { width: 100%; box-sizing: border-box; min-height: 112px; resize: vertical; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; line-height: 1.6; }
-    .summary-max-chars { width: 96px; text-align: right; }
     .sensitive-curtain-card {
       position: sticky; top: 28vh;
       display: grid; justify-items: center; gap: 10px; max-width: 26rem;
@@ -2428,8 +2472,11 @@
           <div class="topbar-title">
             <span id="sessionGroupLabel" class="session-group-label"></span>
             <div class="session-title-line">
-              <span id="sessionClosedChip" class="session-closed-chip" title="Closed: models can read this session but not add to it" hidden><svg class="closed-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="#0081bf"></circle><path d="M4.8 8.3l2.1 2.1 4.3-4.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>CLOSED</span>
               <h2 id="sessionTitle">Select a session</h2>
+            </div>
+            <div class="session-state-line">
+              <span id="sessionClosedChip" class="session-closed-chip" hidden></span>
+              <span class="session-state-wrap"><button id="sessionStateButton" type="button" class="session-state-button" aria-haspopup="menu" aria-expanded="false" hidden>Change state<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button><span id="sessionStateMenu" class="session-state-menu" role="menu" hidden></span></span>
             </div>
             <div id="sessionIdLine" class="session-id-line" hidden>
               <button id="copySessionIdButton" type="button" class="session-id-unit" title="Copy session ID">
@@ -2540,20 +2587,19 @@
       </div>
       <div id="summaryLayer" class="summary-layer" hidden>
         <div class="summary-scrim" aria-hidden="true"></div>
-        <button id="reopenSessionButton" type="button" class="summary-reopen" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"></circle><path d="M8 5v3.2l2 1.2"></path></svg><span id="reopenSessionLabel">Reopen</span></button>
         <section id="summaryCard" class="summary-card" aria-labelledby="summaryHeading">
           <div class="summary-head">
             <svg class="summary-glyph" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h5" stroke-dasharray="2.2 1.6"></path><circle cx="13.4" cy="13.4" r="3.4" stroke-width="1.3"></circle><path d="M11.9 13.5l1 1 2-2.2" stroke-width="1.3"></path></svg>
-            <h3 id="summaryHeading">Summary</h3>
+            <h3 id="summaryHeading">What models see</h3>
             <span class="summary-spacer"></span>
             <span class="summary-synth" title="Synthesized: written by a model from the transcript"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Synthesized"><circle cx="5.1" cy="5.4" r="3.1"></circle><circle cx="8.9" cy="8.6" r="3.1"></circle></svg></span>
-            <button id="summaryCopy" type="button" class="summary-icon-button" title="Copy summary" aria-label="Copy summary"><span class="summary-copy-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5H6a2 2 0 0 0-2 2v9"></path></svg></span><span class="summary-copied-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></span></button>
-            <button id="summaryRegenerate" type="button" class="summary-icon-button" title="Regenerate" aria-label="Regenerate summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l1.4 3.9 3.9 1.4-3.9 1.4L12 14.6l-1.4-3.9L6.7 9.3l3.9-1.4z"></path><path d="M17.8 14.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"></path></svg></button>
+            <button id="summaryCopy" type="button" class="summary-icon-button" title="Copy note" aria-label="Copy note"><span class="summary-copy-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5H6a2 2 0 0 0-2 2v9"></path></svg></span><span class="summary-copied-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></span></button>
+            <button id="summaryRegenerate" type="button" class="summary-icon-button" title="Rewrite" aria-label="Rewrite note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l1.4 3.9 3.9 1.4-3.9 1.4L12 14.6l-1.4-3.9L6.7 9.3l3.9-1.4z"></path><path d="M17.8 14.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"></path></svg></button>
             <button id="summaryHide" type="button" class="summary-hide"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4z"></path><circle cx="8" cy="8" r="1.8"></circle></svg>Show conversation</button>
           </div>
           <div id="summaryMeta" class="summary-meta"></div>
           <div id="summaryBody" class="summary-body markdown-body"></div>
-          <div class="summary-foot"><button id="summaryEditPrompt" type="button" class="summary-link">Edit prompt</button></div>
+          <div class="summary-foot"><button id="summaryEditPrompt" type="button" class="summary-link">Edit note</button></div>
         </section>
       </div>
       <button id="threadSensitiveOverlay" type="button" class="sensitive-curtain" hidden>
@@ -2931,7 +2977,7 @@
         <button type="button" data-settings-tab="titles"><span>Titles</span><span class="settings-tab-meta"><span id="settingsHintTitles" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="strands"><span>Chapters</span><span class="settings-tab-meta"><span id="settingsHintStrands" class="settings-tab-hint"></span></span></button>
         <button type="button" data-settings-tab="topics"><span>Topics</span><span class="settings-tab-meta"><span id="settingsHintTopics" class="settings-tab-hint"></span></span></button>
-        <button type="button" data-settings-tab="summaries"><span>Summaries <span class="exp-tag" title="Experimental: may still change">Exp.</span></span><span class="settings-tab-meta"><span id="settingsHintSummaries" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
+        <button type="button" data-settings-tab="states"><span>Session states <span class="exp-tag" title="Experimental: may still change">Exp.</span></span><span class="settings-tab-meta"><span id="settingsHintStates" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
         <button type="button" data-settings-tab="semantic"><span>Semantic</span><span class="settings-tab-meta"><span id="settingsHintSearch" class="settings-tab-hint"></span><span class="settings-tab-dirty" hidden aria-label="Unsaved changes"></span></span></button>
       </nav>
       <div class="settings-body">
@@ -3387,75 +3433,93 @@
           </section>
         </section>
 
-        <section data-settings-panel="summaries" class="settings-panel" hidden>
+        <section data-settings-panel="states" class="settings-panel" hidden>
           <div class="settings-panel-head">
-            <h4>Summaries <span class="exp-tag" title="Experimental: may still change">Exp.</span></h4>
-            <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Summaries" aria-describedby="settingsHelpSummaries">?</button><span id="settingsHelpSummaries" class="context-help-box" role="tooltip">A session closes after the time below passes without a new exchange. Models can still read a closed session but cannot add to it; Reopen in the session lets them in again for the same time. Closing spends no tokens and keeps working while Runs models is off. Each close queues one summary, written by Codex from the whole transcript with the plan signed in under Codex. Summaries wait while Runs models is off; Regenerate in the session always works.</span></span>
+            <h4>Session states <span class="exp-tag" title="Experimental: may still change">Exp.</span></h4>
+            <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Session states" aria-describedby="settingsHelpStates">?</button><span id="settingsHelpStates" class="context-help-box" role="tooltip">A session with no new exchange for the time below waits in the Expiring strip: Keep active, Pause or Done. Without an answer it turns Expired; nothing has to be ticked off. Done and Expired sessions are read-only for models. Each session that leaves Active gets one short note for models, written by Codex while Runs models is on. Changing states spends no tokens.</span></span>
           </div>
-          <p class="settings-feature-note">Closed sessions open on their summary. Show conversation in the card puts it away.</p>
-          <label id="summariesFeatureCard" class="feature-switch-card" data-settings-instant>
-            <input id="summariesEnabled" class="settings-switch-input is-green" type="checkbox" role="switch" aria-describedby="summariesEnabledNote">
+          <label id="statesFeatureCard" class="feature-switch-card" data-settings-instant>
+            <input id="statesEnabled" class="settings-switch-input is-green" type="checkbox" role="switch" aria-describedby="statesEnabledNote">
             <span class="feature-switch-text">
-              <span id="summariesEnabledLabel" class="feature-switch-state">Automatic closing is off</span>
-              <span id="summariesEnabledNote" class="feature-switch-detail"></span>
+              <span id="statesEnabledLabel" class="feature-switch-state">Session states are off</span>
+              <span id="statesEnabledNote" class="feature-switch-detail"></span>
             </span>
           </label>
           <section class="settings-group">
-            <div class="settings-group-head"><h5>Closing</h5><span id="summariesCounts" class="settings-value-muted"></span></div>
+            <div class="settings-group-head"><h5>Expiry</h5></div>
             <div class="settings-item">
-              <div class="settings-item-label"><span class="settings-item-title"><label for="summariesCloseAfter">Close after</label></span></div>
-              <div class="settings-item-control"><select id="summariesCloseAfter"></select></div>
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesExpireAfter">Expire after</label></span><span class="settings-item-sub">days without a new exchange</span></div>
+              <div class="settings-item-control"><select id="statesExpireAfter"></select></div>
             </div>
             <div class="settings-item">
-              <div class="settings-item-label"><span class="settings-item-title"><label for="summariesSkipPinned">Don't close pinned sessions</label></span></div>
-              <div class="settings-item-control"><input id="summariesSkipPinned" class="settings-switch-input" type="checkbox" role="switch"></div>
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesDecideWithin">Decide within</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About decide within" aria-describedby="settingsHelpStatesDecide">?</button><span id="settingsHelpStatesDecide" class="context-help-box" role="tooltip">How long a session waits in the Expiring strip. Then it turns Expired; you can still change it later.</span></span></span></div>
+              <div class="settings-item-control"><select id="statesDecideWithin"></select></div>
             </div>
             <div class="settings-item">
-              <div class="settings-item-label">
-                <span class="settings-item-title"><label for="summariesIncludeSensitive">Summarize sensitive groups</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About summarizing sensitive groups" aria-describedby="settingsHelpSummariesSensitive">?</button><span id="settingsHelpSummariesSensitive" class="context-help-box" role="tooltip">Sessions in sensitive groups still close. When this is on, their whole transcript also goes to Codex for a summary.</span></span></span>
-              </div>
-              <div class="settings-item-control"><input id="summariesIncludeSensitive" class="settings-switch-input" type="checkbox" role="switch"></div>
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesAskAgain">Paused: ask again after</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About paused: ask again after" aria-describedby="settingsHelpStatesAgain">?</button><span id="settingsHelpStatesAgain" class="context-help-box" role="tooltip">Paused sessions sit in Pinned. After this time they wait in the Expiring strip again.</span></span></span></div>
+              <div class="settings-item-control"><select id="statesAskAgain"></select></div>
             </div>
             <div class="settings-item settings-item-stack">
-              <div class="settings-item-label"><span class="settings-item-title">Groups</span></div>
-              <div id="summariesGroups" class="rag-group-list"></div>
+              <div class="settings-item-label"><span class="settings-item-title">Groups</span><span class="settings-item-sub">Sessions in other groups never expire. Pinned sessions never expire.</span></div>
+              <div id="statesGroups" class="rag-group-list"></div>
             </div>
           </section>
           <section class="settings-group">
-            <div class="settings-group-head"><h5>Summary card</h5></div>
-            <div class="settings-item settings-item-stack">
-              <div class="settings-item-label"><span class="settings-item-title">Color</span></div>
-              <div class="summary-swatches" role="radiogroup" aria-label="Summary card color">
-                <label class="summary-swatch"><input type="radio" name="summariesCardColor" value="frost" aria-label="Frost"><span class="summary-swatch-card" style="background:#a9c4dc;color:#0b2233"><b>Summary</b><i></i><i></i><i></i></span><span class="summary-swatch-name">Frost<span>#A9C4DC</span></span></label>
-                <label class="summary-swatch"><input type="radio" name="summariesCardColor" value="paper" aria-label="Paper"><span class="summary-swatch-card" style="background:#f3f1ea;color:#17181c"><b>Summary</b><i></i><i></i><i></i></span><span class="summary-swatch-name">Paper<span>#F3F1EA</span></span></label>
-              </div>
+            <div class="settings-group-head"><h5>Map for models</h5>
+              <span class="context-help"><button type="button" class="context-help-trigger" aria-label="About the map for models" aria-describedby="settingsHelpStatesMap">?</button><span id="settingsHelpStatesMap" class="context-help-box" role="tooltip">get_bridge_state gives connected models titles with notes or the latest chapter titles. It never shows session IDs or sensitive groups. Models read the last 30 days unless they ask for more, up to the look-back below.</span></span>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesMapEnabled">Show models the map</label></span></div>
+              <div class="settings-item-control"><input id="statesMapEnabled" class="settings-switch-input" type="checkbox" role="switch"></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesActiveLimit">Active</label></span></div>
+              <div class="settings-item-control"><select id="statesActiveLimit"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesPausedWindow">Paused</label></span></div>
+              <div class="settings-item-control"><select id="statesPausedWindow"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesDoneWindow">Done</label></span></div>
+              <div class="settings-item-control"><select id="statesDoneWindow"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesExpiredWindow">Expired</label></span></div>
+              <div class="settings-item-control"><select id="statesExpiredWindow"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesMaxDays">Look-back, at most</label></span></div>
+              <div class="settings-item-control"><select id="statesMaxDays"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesChapters">Chapters per active session</label></span></div>
+              <div class="settings-item-control"><select id="statesChapters"></select></div>
+            </div>
+            <div class="settings-item">
+              <div class="settings-item-label"><span class="settings-item-title">Sensitive groups</span></div>
+              <div class="settings-item-control"><span class="settings-value-muted">Never listed, never sent to Codex</span></div>
             </div>
           </section>
           <section class="settings-group">
-            <div class="settings-group-head"><h5>Writing</h5></div>
+            <div class="settings-group-head"><h5>Notes</h5></div>
             <div class="settings-item">
               <div class="settings-item-label">
-                <span class="settings-item-title"><label for="summariesCodexModel">Model</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About the summary model" aria-describedby="settingsHelpSummariesModel">?</button><span id="settingsHelpSummariesModel" class="context-help-box" role="tooltip">Leave empty to use the newest Luna from the Codex model list. Spends tokens from the plan signed in under Codex.</span></span></span>
-                <span id="summariesModelResolved" class="settings-item-sub"></span>
+                <span class="settings-item-title"><label for="statesNoteModel">Writing notes</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About the note model" aria-describedby="settingsHelpStatesModel">?</button><span id="settingsHelpStatesModel" class="context-help-box" role="tooltip">One note per Pause, Done or expiry, at most 240 characters, from the session's title, chapters and last turns. Leave empty to use the newest Luna. Spends tokens from the plan signed in under Codex and waits while Runs models is off.</span></span></span>
+                <span id="statesModelResolved" class="settings-item-sub"></span>
               </div>
-              <div class="settings-item-control"><input id="summariesCodexModel" class="settings-input-mono settings-input-medium" data-model-picker="summariesCodexEffort" placeholder="Newest Luna" spellcheck="false" autocomplete="off"></div>
+              <div class="settings-item-control"><input id="statesNoteModel" class="settings-input-mono settings-input-medium" data-model-picker="statesNoteEffort" placeholder="Newest Luna" spellcheck="false" autocomplete="off"></div>
             </div>
             <div class="settings-item">
-              <div class="settings-item-label"><span class="settings-item-title"><label for="summariesCodexEffort">Reasoning effort</label></span></div>
-              <div class="settings-item-control"><select id="summariesCodexEffort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Max</option><option value="ultra">Ultra</option></select></div>
+              <div class="settings-item-label"><span class="settings-item-title"><label for="statesNoteEffort">Reasoning effort</label></span></div>
+              <div class="settings-item-control"><select id="statesNoteEffort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Max</option><option value="ultra">Ultra</option></select></div>
             </div>
-            <div class="settings-item">
-              <div class="settings-item-label"><span class="settings-item-title"><label for="summariesMaxChars">Target length</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About the target length" aria-describedby="settingsHelpSummariesLength">?</button><span id="settingsHelpSummariesLength" class="context-help-box" role="tooltip">The most a summary aims for. Each session gets a fifth of its own length, so a short session gets a short summary; only long sessions reach this number. At least 300 characters.</span></span></span><span class="settings-item-sub">characters, at most</span></div>
-              <div class="settings-item-control"><input id="summariesMaxChars" class="settings-input-mono summary-max-chars" type="number" min="300" max="8000" step="100"></div>
-            </div>
-            <div class="settings-item settings-item-stack">
+            <div class="settings-item" data-settings-instant>
               <div class="settings-item-label">
-                <span class="settings-item-title"><label for="summariesInstructions">Prompt</label><span class="context-help"><button type="button" class="context-help-trigger" aria-label="About the summary prompt" aria-describedby="settingsHelpSummariesPrompt">?</button><span id="settingsHelpSummariesPrompt" class="context-help-box" role="tooltip">The fixed line and your instructions go to Codex as one prompt. Bridge adds the target length, a fifth of the session up to Target length, which the model may go over, and asks for Markdown in the session's language, using only what the transcript says. Changes apply to the next summary; Regenerate rewrites an existing one.</span></span></span>
+                <span class="settings-item-title">Fill notes<span class="context-help"><button type="button" class="context-help-trigger" aria-label="About Fill notes" aria-describedby="settingsHelpStatesFill">?</button><span id="settingsHelpStatesFill" class="context-help-box" role="tooltip">Writes the missing notes for sessions that left Active before Session states was switched on, a batch at a time. It stops when Codex is busy, and Fill notes again continues. Mark important old sessions Done or Paused first to get a fuller note.</span></span></span>
+                <span id="statesFillStatus" class="settings-item-sub"></span>
               </div>
-              <div class="summary-prompt-stack">
-                <div id="summariesBasePrompt" class="summary-base-prompt" aria-label="Fixed prompt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="7" width="10" height="6.5" rx="1.5"></rect><path d="M5.6 7V4.8a2.4 2.4 0 0 1 4.8 0V7"></path></svg><span></span></div>
-                <textarea id="summariesInstructions" maxlength="8000" rows="5" placeholder="Start with the decisions. Keep code and file names in backticks." aria-label="Additional instructions"></textarea>
-              </div>
+              <div class="settings-item-control"><button id="statesFillPause" type="button" class="ghost" hidden>Pause</button><button id="statesFillButton" type="button">Fill notes</button></div>
             </div>
           </section>
         </section>
@@ -3791,9 +3855,13 @@
         pendingSessionMove: null,
         toolOutputRestartInFlight: false,
         settingsDirty: new Set(),
-        selectedClosing: null,
-        // the summary card put away or opened by hand on this page, per session; otherwise it shows on closed ones
+        selectedState: null,
+        // the note card put away or opened by hand on this page, per session; otherwise it shows on Done and Expired
         summaryCard: new Map(),
+        // a choice made in the Expiring strip waits a few seconds for Undo before it is sent
+        stripPending: new Map(),
+        stripLast: null,
+        editingNote: false,
         summaryPollTimer: 0,
         editingExchangeId: null,
         busy: false,
@@ -3843,8 +3911,8 @@
         chip: document.getElementById("sessionClosedChip"),
         dock: document.getElementById("summaryDock"),
         dockLabel: document.getElementById("summaryDockLabel"),
-        reopen: document.getElementById("reopenSessionButton"),
-        reopenLabel: document.getElementById("reopenSessionLabel"),
+        stateButton: document.getElementById("sessionStateButton"),
+        stateMenu: document.getElementById("sessionStateMenu"),
         layer: document.getElementById("summaryLayer"),
         card: document.getElementById("summaryCard"),
         meta: document.getElementById("summaryMeta"),
@@ -3854,23 +3922,29 @@
         copy: document.getElementById("summaryCopy"),
         editPrompt: document.getElementById("summaryEditPrompt"),
       };
-      const summariesSettingsDom = {
-        enabled: document.getElementById("summariesEnabled"),
-        card: document.getElementById("summariesFeatureCard"),
-        label: document.getElementById("summariesEnabledLabel"),
-        note: document.getElementById("summariesEnabledNote"),
-        hint: document.getElementById("settingsHintSummaries"),
-        counts: document.getElementById("summariesCounts"),
-        closeAfter: document.getElementById("summariesCloseAfter"),
-        skipPinned: document.getElementById("summariesSkipPinned"),
-        includeSensitive: document.getElementById("summariesIncludeSensitive"),
-        groups: document.getElementById("summariesGroups"),
-        codexModel: document.getElementById("summariesCodexModel"),
-        codexEffort: document.getElementById("summariesCodexEffort"),
-        resolved: document.getElementById("summariesModelResolved"),
-        maxChars: document.getElementById("summariesMaxChars"),
-        basePrompt: document.querySelector("#summariesBasePrompt span"),
-        instructions: document.getElementById("summariesInstructions"),
+      const statesSettingsDom = {
+        enabled: document.getElementById("statesEnabled"),
+        card: document.getElementById("statesFeatureCard"),
+        label: document.getElementById("statesEnabledLabel"),
+        note: document.getElementById("statesEnabledNote"),
+        hint: document.getElementById("settingsHintStates"),
+        expireAfter: document.getElementById("statesExpireAfter"),
+        decideWithin: document.getElementById("statesDecideWithin"),
+        askAgain: document.getElementById("statesAskAgain"),
+        groups: document.getElementById("statesGroups"),
+        mapEnabled: document.getElementById("statesMapEnabled"),
+        activeLimit: document.getElementById("statesActiveLimit"),
+        pausedWindow: document.getElementById("statesPausedWindow"),
+        doneWindow: document.getElementById("statesDoneWindow"),
+        expiredWindow: document.getElementById("statesExpiredWindow"),
+        maxDays: document.getElementById("statesMaxDays"),
+        chapters: document.getElementById("statesChapters"),
+        noteModel: document.getElementById("statesNoteModel"),
+        noteEffort: document.getElementById("statesNoteEffort"),
+        resolved: document.getElementById("statesModelResolved"),
+        fillButton: document.getElementById("statesFillButton"),
+        fillPause: document.getElementById("statesFillPause"),
+        fillStatus: document.getElementById("statesFillStatus"),
       };
       const connectorsDom = {
         lockEnabled: document.getElementById("connectorsLockEnabled"),
@@ -4153,6 +4227,7 @@
       bindModelPickers();
       bindSettingsEvents();
       bindSummaryEvents();
+      bindStateSettingsEvents();
       bindAnchorEvents();
       bindCodexSettingsEvents();
       bindContextSearchEvents();
@@ -4710,7 +4785,7 @@
         settingsDom.toolOutputRestart.addEventListener("click", () => restartBridgeService());
 
         // Panels whose fields wait for "Save changes". API keys and System act at once.
-        for (const name of ["titles", "transcript", "search", "semantic", "summaries"]) {
+        for (const name of ["titles", "transcript", "search", "semantic", "states"]) {
           const panel = document.querySelector(`[data-settings-panel="${name}"]`);
           const markDirty = (event) => {
             if (event.target.closest("[data-settings-instant]")) return;
@@ -5266,7 +5341,7 @@
         try {
           switch (name) {
             case "titles": return await saveTitleSettings();
-            case "summaries": return await saveSummarySettings();
+            case "states": return await saveStateSettings();
             case "transcript": return await saveDeliverySettings();
             case "search":
             case "semantic": return await saveSearchSettings();
@@ -5400,7 +5475,7 @@
           titlesDom.includeSensitive.checked = Boolean(settings.titles.include_sensitive);
           renderTitlesCard();
         }
-        if (settings.summaries) fillSummarySettings(settings.summaries, settings.groups || []);
+        if (settings.session_states) fillStateSettings(settings.session_states, settings.groups || []);
         const [minWords, maxWords] = settings.general.rename_max_words_range || [2, 10];
         settingsDom.aiRenameMaxWords.min = minWords;
         settingsDom.aiRenameMaxWords.max = maxWords;
@@ -7636,7 +7711,8 @@
           if (loadGeneration !== state.sessionLoadGeneration) return;
           if (quiet && (state.busy || hasUnsavedWork())) return;
           state.selectedSession = payload.session;
-          state.selectedClosing = payload.closing || null;
+          state.selectedState = payload.state || null;
+          state.editingNote = false;
           state.exchanges = payload.exchanges || [];
           state.files = payload.files || { session: [], group: [] };
           state.fileLabels = payload.file_labels || [];
@@ -7747,7 +7823,12 @@
         }
 
         const currentDay = sessionDateKey(new Date(), state.displayTimezone);
-        const pinned = visible.filter((session) => session.pinned);
+        const strip = renderExpiringStrip(visible);
+        if (strip) dom.sessionList.append(strip);
+
+        // the Pinned tray also holds Paused sessions: the shelf of things to come back to
+        const shelved = (session) => session.pinned || sessionStateName(session) === "paused";
+        const pinned = visible.filter(shelved);
         if (pinned.length) {
           const tray = document.createElement("section");
           tray.className = "session-pinned";
@@ -7764,13 +7845,136 @@
 
         let previousDateBucket = null;
         for (const session of visible) {
-          if (session.pinned) continue;
+          if (shelved(session)) continue;
           const dateBucket = sessionDateBucket(session, null, currentDay);
           if (dateBucket !== previousDateBucket) {
             dom.sessionList.append(sessionDateHeading(sessionDateGroupLabel(dateBucket)));
             previousDateBucket = dateBucket;
           }
           dom.sessionList.append(sessionRow(session, dateBucket));
+        }
+      }
+
+      // ---------- session states in the list ----------
+      const STATE_ICONS = {
+        pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"></path><path d="M12 14v6"></path></svg>',
+        pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"></path></svg>',
+        hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10M7 20h10M8 4c0 4 4 5 4 8s-4 4-4 8M16 4c0 4-4 5-4 8s4 4 4 8"></path></svg>',
+      };
+      const STRIP_UNDO_MS = 5000;
+      const STATE_WORDS = { active: "Kept active", paused: "Paused", done: "Done" };
+
+      function stateIcon(key, className = "") {
+        const wrap = document.createElement("span");
+        wrap.innerHTML = key === "done" ? closedCheckSvg() : STATE_ICONS[key];
+        const svg = wrap.firstElementChild;
+        if (className) svg.setAttribute("class", className);
+        return svg;
+      }
+
+      function daysUntil(unix) {
+        return unix ? Math.max(0, Math.ceil((unix * 1000 - Date.now()) / 86400000)) : 0;
+      }
+
+      // the state a row shows: a pending choice from the strip wins until it is sent or undone
+      function sessionStateName(session) {
+        const pending = state.stripPending?.get(session.session_id);
+        if (pending) return pending.choice;
+        return session.state?.state || "active";
+      }
+
+      function renderExpiringStrip(visible) {
+        const waiting = visible
+          .filter((session) => session.state?.state === "expiring" && !state.stripPending?.has(session.session_id))
+          .sort((a, b) => (b.state.since || 0) - (a.state.since || 0));
+        const last = state.stripLast;
+        if (!waiting.length && !last) return null;
+        const section = document.createElement("section");
+        section.className = "session-strip";
+        section.setAttribute("aria-label", "Expiring sessions");
+        const heading = document.createElement("h3");
+        heading.className = "session-strip-heading";
+        heading.append(stateIcon("hourglass"), document.createTextNode(waiting.length ? `Expiring · ${waiting.length}` : "Expiring · all decided"));
+        section.append(heading);
+        for (const session of waiting) section.append(stripCard(session));
+        if (last) {
+          const undo = div("strip-undo");
+          const text = spanCls("");
+          const strong = document.createElement("b");
+          strong.textContent = STATE_WORDS[last.choice];
+          text.append(strong, document.createTextNode(` · ${last.title}`));
+          undo.append(text, button("Undo", () => undoStripChoice(), ""));
+          section.append(undo);
+        }
+        if (waiting.length) section.append(div("strip-foot", "No answer → Expired. You can change it any time."));
+        return section;
+      }
+
+      function stripCard(session) {
+        const group = sessionGroup(session);
+        const guarded = sessionRowIsCovered(session, group);
+        const card = div("strip-card");
+        const lastTurn = Date.parse(session.last_turn_at_iso || session.updated_at_iso || "");
+        const idle = Number.isNaN(lastTurn) ? "" : `${Math.max(0, Math.floor((Date.now() - lastTurn) / 86400000))} d`;
+        const title = sessionCompactTitle(session, group, null, guarded);
+        const stamp = title.querySelector(".session-list-stamp");
+        if (stamp) stamp.textContent = idle;
+        card.append(title, div("session-meta-line", `${group?.name || "Uncategorized"} · expires in ${daysUntil(session.state.changes_at)} d`));
+        const choices = div("strip-choices");
+        const pick = (choice, label, icon) => {
+          const node = button(label, () => decideFromStrip(session, choice), "");
+          if (icon) {
+            const glyph = stateIcon(icon);
+            if (icon === "pin") glyph.style.color = "var(--accent-ink)";
+            node.prepend(glyph);
+          }
+          return node;
+        };
+        choices.append(pick("active", "Keep active"), pick("paused", "Pause", "pin"), pick("done", "Done", "done"));
+        card.append(choices);
+        return card;
+      }
+
+      function decideFromStrip(session, choice) {
+        // one choice waits at a time: a newer one sends the previous at once
+        for (const sessionId of [...state.stripPending.keys()]) commitStripChoice(sessionId);
+        const guarded = sessionRowIsCovered(session, sessionGroup(session));
+        const timer = window.setTimeout(() => commitStripChoice(session.session_id), STRIP_UNDO_MS);
+        state.stripPending.set(session.session_id, { choice, timer });
+        state.stripLast = { sessionId: session.session_id, choice, title: guarded ? "Sensitive session" : (session.title || "Untitled") };
+        renderSessions();
+      }
+
+      function undoStripChoice() {
+        const last = state.stripLast;
+        if (!last) return;
+        const pending = state.stripPending.get(last.sessionId);
+        if (pending) {
+          window.clearTimeout(pending.timer);
+          state.stripPending.delete(last.sessionId);
+        }
+        state.stripLast = null;
+        renderSessions();
+      }
+
+      async function commitStripChoice(sessionId) {
+        const pending = state.stripPending.get(sessionId);
+        if (!pending) return;
+        window.clearTimeout(pending.timer);
+        try {
+          const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/state`, {
+            method: "POST",
+            body: JSON.stringify({ state: pending.choice }),
+          });
+          const session = state.sessions.find((item) => item.session_id === sessionId);
+          if (session) session.state = payload.state;
+          if (sessionId === state.selectedSessionId) { state.selectedState = payload.state; renderStateCard(); }
+        } catch (error) {
+          setStatus(`Not saved: ${error.message}`, "error");
+        } finally {
+          state.stripPending.delete(sessionId);
+          if (state.stripLast?.sessionId === sessionId) state.stripLast = null;
+          renderSessions();
         }
       }
 
@@ -7798,6 +8002,9 @@
         };
         const activate = cardIsGuarded ? revealGroup : selectSession;
         item.classList.toggle("is-guarded", cardIsGuarded);
+        const stateName = sessionStateName(session);
+        item.classList.toggle("is-expired", stateName === "expired");
+        item.classList.toggle("is-done", stateName === "done");
         item.tabIndex = 0;
         item.role = "button";
         if (cardIsGuarded) {
@@ -9956,22 +10163,40 @@
       }
 
       function sessionMetaLine(session, group) {
-        const facts = [
-          group?.name || session.group_id || "Uncategorized",
-          `${(Number(session.exchange_count) || 0) * 2} turns`,
-        ];
+        // Active keeps "Group · N turns"; every other state puts its own word in the group's place
+        const name = sessionStateName(session);
+        const turns = `${(Number(session.exchange_count) || 0) * 2} turns`;
+        // while a strip choice waits for Undo, the server's dates still describe the old state
+        const until = state.stripPending?.has(session.session_id) ? null : session.state?.changes_at;
+        let facts = [group?.name || session.group_id || "Uncategorized", turns];
+        let glyph = null;
+        let tone = "";
+        if (name === "expiring") {
+          facts = [`Expiring in ${daysUntil(until)} d`, turns];
+          glyph = "hourglass";
+          tone = "is-expiring";
+        } else if (name === "paused") {
+          facts = ["Paused", turns];
+          if (until) facts.push(`asks again in ${daysUntil(until)} d`);
+          glyph = "pause";
+          tone = "is-paused";
+        } else if (name === "done") {
+          facts = ["Done", turns];
+          glyph = "done";
+        } else if (name === "expired") {
+          facts = ["Expired", turns];
+        }
         if (Number(session.deleted_exchange_count || 0) > 0) {
           facts.push(`${session.deleted_exchange_count} excluded`);
         }
         const line = div("session-meta-line", facts.join(" · "));
-        if (!session.closing?.closed) return line;
-        // closed: a blue check opens the meta line, under the title's first letter
-        const check = spanCls("");
-        check.innerHTML = closedCheckSvg();
-        check.firstElementChild.setAttribute("role", "img");
-        check.firstElementChild.setAttribute("aria-label", "Closed");
-        line.prepend(check.firstElementChild);
-        line.classList.add("is-closed");
+        if (tone) line.classList.add(tone);
+        if (glyph) {
+          const icon = stateIcon(glyph, "state-glyph");
+          icon.setAttribute("role", "img");
+          icon.setAttribute("aria-label", name);
+          line.prepend(icon);
+        }
         return line;
       }
 
@@ -10372,7 +10597,7 @@
       function renderExchanges() {
         dom.exchangeList.replaceChildren();
         renderThreadSensitiveGuard();
-        renderClosing();
+        renderStateCard();
         dom.turnNav.classList.toggle("show", Boolean(state.selectedSession));
         dom.exportHtmlButton.disabled = !state.selectedSession || selectedThreadIsGuarded();
         const hasTurns = state.exchanges.length > 0;
@@ -10450,7 +10675,7 @@
         if (open) dom.exportMenuList.querySelector("button:not(:disabled)")?.focus();
       }
 
-      // ---------- closed sessions and their summaries ----------
+      // ---------- session states: the chip, Change state, and the note card ----------
       function closedCheckSvg() {
         return '<svg class="closed-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="#0081bf"></circle><path d="M4.8 8.3l2.1 2.1 4.3-4.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
       }
@@ -10464,76 +10689,130 @@
         }
       }
 
-      function renderClosing() {
+      const STATE_CHIP = {
+        active: { label: "ACTIVE", icon: "dot" },
+        expiring: { label: "EXPIRING", icon: "hourglass" },
+        paused: { label: "PAUSED", icon: "pause" },
+        done: { label: "DONE", icon: "done" },
+        expired: { label: "EXPIRED", icon: "" },
+      };
+      const NOTE_ORIGIN = { paused: "when you paused it", done: "when you marked it Done", expired: "when it expired" };
+
+      function renderStateCard() {
         window.clearTimeout(state.summaryPollTimer);
         const session = state.selectedSession;
-        const closing = session ? state.selectedClosing : null;
-        const closed = Boolean(closing?.closed);
+        const current = session ? state.selectedState : null;
+        const enabled = Boolean(current?.enabled);
+        const name = current?.state || "active";
         const guarded = selectedThreadIsGuarded();
-        summaryDom.chip.hidden = !closed;
-        summaryDom.reopen.hidden = !closed;
-        if (closed) summaryDom.reopenLabel.textContent = `Reopen for ${closing.close_after_days} days`;
+
+        summaryDom.chip.hidden = !enabled;
+        summaryDom.stateButton.hidden = !enabled;
+        summaryDom.chip.parentElement.hidden = !enabled;
+        if (!enabled) summaryDom.stateMenu.hidden = true;
+        if (enabled) {
+          const chip = STATE_CHIP[name];
+          summaryDom.chip.dataset.state = name;
+          summaryDom.chip.replaceChildren();
+          if (chip.icon === "dot") summaryDom.chip.append(spanCls("chip-dot"));
+          else if (chip.icon) summaryDom.chip.append(stateIcon(chip.icon));
+          summaryDom.chip.append(document.createTextNode(chip.label));
+          summaryDom.chip.title = current.read_only ? "Models can read this session but not add to it" : "";
+        }
+
         const override = session ? state.summaryCard.get(session.session_id) : undefined;
-        const showCard = Boolean(session && closing) && !guarded && (override ?? closed);
+        const showCard = enabled && !guarded && (override ?? Boolean(current.read_only));
         summaryDom.layer.hidden = !showCard;
         dom.threadSensitiveContent.classList.toggle("has-summary", showCard);
         if (showCard) dom.threadSensitiveContent.scrollTop = 0;
-        const summary = closing?.summary || null;
-        const working = Boolean(summary && (summary.status === "queued" || summary.status === "running"));
-        renderSummaryDock(session, closing, guarded, showCard, working);
-        if (working) state.summaryPollTimer = window.setTimeout(() => refreshClosing(session.session_id), 4000);
+        const note = current?.note || null;
+        const hasNote = ["paused", "done", "expired"].includes(name);
+        const working = Boolean(hasNote && note && (note.status === "queued" || note.status === "running"));
+        renderSummaryDock(session, current, guarded, showCard, working);
+        if (working) state.summaryPollTimer = window.setTimeout(() => refreshState(session.session_id), 4000);
         if (!showCard) return;
 
-        summaryDom.card.classList.toggle("is-paper", closing.card_color === "paper");
-        const written = Boolean(summary?.content);
-        // while Codex rewrites it, the old text leaves the card; only the new one comes back
-        const showText = written && !working;
+        const written = Boolean(hasNote && note?.content && !note.outdated);
         summaryDom.meta.replaceChildren();
-        if (summary?.model) summaryDom.meta.append(spanCls("summary-model", summary.model));
         const facts = [];
-        if (showText && summary.content_tokens) facts.push(`${Number(summary.content_tokens).toLocaleString("en-US")} tokens`);
-        if (showText && summary.exchange_count) facts.push(`turns 1–${summary.exchange_count * 2}`);
-        if (showText && summary.written_at) facts.push(`written ${shortDate(summary.written_at)}`);
-        if (closed) facts.push(`closed ${shortDate(closing.closed_at)}`);
-        else facts.push(closing.closes_at ? `closes ${shortDate(closing.closes_at)}` : "open");
+        if (written && note.edited) facts.push("edited by you");
+        else if (written) facts.push(`written ${NOTE_ORIGIN[name]}${note.model ? ` · ${note.model}` : ""}`);
+        if (name === "paused" && !current.models_see_until) facts.push("models see it while it stays paused");
+        else if (current.models_see_until) facts.push(`models see it until ${shortDate(current.models_see_until)}`);
         summaryDom.meta.append(spanCls("", facts.join(" · ")));
 
         summaryDom.body.replaceChildren();
-        if (showText) {
-          summaryDom.body.innerHTML = renderMarkdown(summary.content);
-          if (summary.outdated) summaryDom.body.prepend(noteNode("Written before the session was reopened. A new summary comes when it closes again."));
+        if (!hasNote) {
+          summaryDom.body.append(noteNode("Active: models see this session's latest chapter titles, so there is no note to write."));
+        } else if (state.editingNote) {
+          summaryDom.body.append(noteEditor(note?.content || ""));
+        } else if (working) {
+          summaryDom.body.append(noteNode(note.status === "running" ? "Writing the note…" : "Waiting for Codex to write the note…"));
+        } else if (note?.status === "failed") {
+          summaryDom.body.append(noteNode(`No note: ${note.error || "Codex failed."} Rewrite tries again.`));
+        } else if (written) {
+          const text = document.createElement("p");
+          text.className = "note-text";
+          text.textContent = note.content;
+          summaryDom.body.append(text);
+        } else {
+          summaryDom.body.append(noteNode("No note yet. Codex writes it while Runs models is on, or now with Rewrite."));
         }
-        if (working) {
-          summaryDom.body.prepend(noteNode(summary.status === "running" ? "Writing the summary…" : "Waiting for Codex to write the summary…"));
-        } else if (summary?.status === "failed") {
-          summaryDom.body.prepend(noteNode(`No summary: ${summary.error || "Codex failed."} Regenerate tries again.`));
-        } else if (!summary) {
-          summaryDom.body.append(noteNode(closed
-            ? "No summary yet. Summaries are written while Runs models is on, or now with Regenerate."
-            : "No summary yet. Writing one closes the session: models can still read it, and Reopen lets them add to it again."));
-        }
+        summaryDom.regenerate.hidden = !hasNote;
         summaryDom.regenerate.disabled = working;
-        summaryDom.copy.hidden = !showText;
-        const label = written ? "Regenerate" : closed ? "Write summary" : "Write summary and close";
-        summaryDom.regenerate.title = label;
-        summaryDom.regenerate.setAttribute("aria-label", label);
+        summaryDom.copy.hidden = !written;
+        summaryDom.editPrompt.hidden = !hasNote || state.editingNote;
       }
 
-      function renderSummaryDock(session, closing, guarded, shown, working) {
+      function noteEditor(content) {
+        const wrap = div("note-editor");
+        const area = document.createElement("textarea");
+        area.maxLength = 240;
+        area.value = content;
+        area.setAttribute("aria-label", "Note for models");
+        const count = spanCls("", "");
+        const update = () => { count.textContent = `${area.value.trim().length} / 240`; };
+        area.addEventListener("input", update);
+        update();
+        const row = div("note-editor-row");
+        const save = button("Save", async () => {
+          const sessionId = state.selectedSessionId;
+          try {
+            const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/note`, {
+              method: "PUT",
+              body: JSON.stringify({ content: area.value }),
+            });
+            state.editingNote = false;
+            if (sessionId === state.selectedSessionId) state.selectedState = payload.state;
+            setStatus("Note saved.", "ok");
+          } catch (error) {
+            setStatus(error.message, "error");
+            return;
+          }
+          renderStateCard();
+        }, "");
+        const cancel = button("Cancel", () => { state.editingNote = false; renderStateCard(); }, "ghost");
+        row.append(count, spanCls("spacer"), cancel, save);
+        wrap.append(area, row);
+        window.setTimeout(() => area.focus(), 0);
+        return wrap;
+      }
+
+      function renderSummaryDock(session, current, guarded, shown, working) {
         const dock = summaryDom.dock;
-        dock.hidden = !session || !closing || guarded;
+        dock.hidden = !session || !current?.enabled || guarded;
         if (dock.hidden) return;
-        const summary = closing.summary;
+        const note = current.note;
         dock.setAttribute("aria-pressed", String(shown));
-        dock.classList.toggle("is-paper", closing.card_color === "paper");
+        dock.classList.toggle("is-paper", false);
         dock.classList.toggle("is-working", working);
-        dock.classList.toggle("is-failed", summary?.status === "failed");
-        dock.classList.toggle("is-outdated", Boolean(summary?.outdated));
-        dock.classList.toggle("is-done", Boolean(summary?.content) && !summary?.outdated && !working);
-        const status = working ? "being written" : summary?.status === "failed" ? "failed"
-          : summary?.outdated ? "outdated" : summary?.content ? "written" : "none yet";
-        const action = shown ? "Hide summary" : "Show summary";
-        dock.setAttribute("aria-label", `${action}. Summary: ${status}`);
+        dock.classList.toggle("is-failed", note?.status === "failed");
+        dock.classList.toggle("is-outdated", Boolean(note?.outdated));
+        dock.classList.toggle("is-done", Boolean(note?.content) && !note?.outdated && !working);
+        const status = working ? "being written" : note?.status === "failed" ? "failed"
+          : note?.outdated ? "outdated" : note?.content ? "written" : "none";
+        const action = shown ? "Hide what models see" : "Show what models see";
+        dock.setAttribute("aria-label", `${action}. Note: ${status}`);
         summaryDom.dockLabel.textContent = `${action} · ${status}`;
       }
 
@@ -10544,26 +10823,68 @@
         return node;
       }
 
-      async function refreshClosing(sessionId) {
+      async function refreshState(sessionId) {
         if (sessionId !== state.selectedSessionId) return;
         try {
           const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}`);
           if (sessionId !== state.selectedSessionId) return;
-          const wasClosed = Boolean(state.selectedClosing?.closed);
-          state.selectedClosing = payload.closing || null;
-          renderClosing();
-          // a summary written by hand just closed it: the list needs its check
-          if (Boolean(state.selectedClosing?.closed) !== wasClosed) await loadSessions();
+          state.selectedState = payload.state || null;
+          renderStateCard();
         } catch (_) {
           // the next manual refresh shows the state
         }
+      }
+
+      function renderStateMenu() {
+        const current = state.selectedState?.state || "active";
+        const menu = summaryDom.stateMenu;
+        menu.replaceChildren();
+        for (const [choice, label] of [["active", "Active"], ["paused", "Paused"], ["done", "Done"]]) {
+          const isCurrent = choice === current || (choice === "active" && current === "expiring");
+          const item = button(label, () => setSessionState(choice), "");
+          item.setAttribute("role", "menuitemradio");
+          item.setAttribute("aria-checked", String(isCurrent));
+          item.append(spanCls("menu-check", isCurrent ? "✓" : ""));
+          menu.append(item);
+        }
+        const hint = document.createElement("p");
+        hint.textContent = "Expired is set by Bridge when nobody decides.";
+        menu.append(hint);
+      }
+
+      function closeStateMenu() {
+        summaryDom.stateMenu.hidden = true;
+        summaryDom.stateButton.setAttribute("aria-expanded", "false");
+      }
+
+      async function setSessionState(choice) {
+        closeStateMenu();
+        const sessionId = state.selectedSessionId;
+        if (!sessionId) return;
+        const previous = state.selectedState;
+        try {
+          const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/state`, {
+            method: "POST",
+            body: JSON.stringify({ state: choice }),
+          });
+          state.summaryCard.delete(sessionId);
+          if (sessionId === state.selectedSessionId) state.selectedState = payload.state;
+          const session = state.sessions.find((item) => item.session_id === sessionId);
+          if (session) session.state = payload.state;
+          setStatus(`${STATE_WORDS[choice]}.`, "ok");
+        } catch (error) {
+          state.selectedState = previous;
+          setStatus(`Not saved: ${error.message}`, "error");
+        }
+        renderStateCard();
+        renderSessions();
       }
 
       function bindSummaryEvents() {
         summaryDom.hide.addEventListener("click", () => {
           if (!state.selectedSessionId) return;
           state.summaryCard.set(state.selectedSessionId, false);
-          renderClosing();
+          renderStateCard();
           summaryDom.dock.focus();
         });
         summaryDom.layer.addEventListener("click", (event) => {
@@ -10574,94 +10895,102 @@
           if (!state.selectedSessionId) return;
           const shown = summaryDom.dock.getAttribute("aria-pressed") === "true";
           state.summaryCard.set(state.selectedSessionId, !shown);
-          renderClosing();
+          renderStateCard();
           if (!shown) summaryDom.hide.focus();
         });
         summaryDom.regenerate.addEventListener("click", async () => {
           const sessionId = state.selectedSessionId;
-          // a summary closes its session, so writing one on an open session asks first
-          if (!state.selectedClosing?.closed) {
-            const confirmed = await window.adminConfirmation.confirm({
-              title: "Write a summary and close this session?",
-              message: "Codex summarizes the whole session. Once the summary is written, the session is closed: models can read it but not add to it.",
-              detail: "Reopen in the session header lets them add to it again.",
-              confirmLabel: "Write and close",
-            });
-            if (!confirmed || sessionId !== state.selectedSessionId) return;
-          }
           summaryDom.regenerate.disabled = true;
           try {
-            const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/summary/regenerate`, { method: "POST" });
-            if (sessionId === state.selectedSessionId) state.selectedClosing = payload.closing;
-            setStatus("Writing a new summary.", "ok");
+            const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/note/rewrite`, { method: "POST" });
+            state.editingNote = false;
+            if (sessionId === state.selectedSessionId) state.selectedState = payload.state;
+            setStatus("Writing a new note.", "ok");
           } catch (error) {
             setStatus(error.message, "error");
           }
-          renderClosing();
+          renderStateCard();
         });
-        summaryDom.reopen.addEventListener("click", async () => {
-          const sessionId = state.selectedSessionId;
-          const days = state.selectedClosing?.close_after_days;
-          const confirmed = await window.adminConfirmation.confirm({
-            title: "Reopen this session?",
-            message: `Its summary is deleted. Models can add to the session again for ${days} days.`,
-            detail: "When it closes again, Codex writes a new summary. To close it sooner, write one with the Summary card in the rail.",
-            confirmLabel: "Reopen and delete summary",
-            tone: "warning",
-          });
-          if (!confirmed || sessionId !== state.selectedSessionId) return;
-          summaryDom.reopen.disabled = true;
-          try {
-            const payload = await api(`/admin/api/sessions/${encodeURIComponent(sessionId)}/reopen`, { method: "POST" });
-            // the summary is gone, so the card follows the session again: hidden while it is open
-            state.summaryCard.delete(sessionId);
-            if (sessionId === state.selectedSessionId) state.selectedClosing = payload.closing;
-            setStatus(`Reopened until ${shortDate(payload.closing?.reopened_until)}. Models can add to it again.`, "ok");
-            await loadSessions();
-          } catch (error) {
-            setStatus(error.message, "error");
-          } finally {
-            summaryDom.reopen.disabled = false;
-          }
-          renderClosing();
+        summaryDom.editPrompt.addEventListener("click", () => {
+          state.editingNote = true;
+          renderStateCard();
+        });
+        summaryDom.stateButton.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const open = summaryDom.stateMenu.hidden;
+          if (open) renderStateMenu();
+          summaryDom.stateMenu.hidden = !open;
+          summaryDom.stateButton.setAttribute("aria-expanded", String(open));
+        });
+        document.addEventListener("click", (event) => {
+          if (!summaryDom.stateMenu.hidden && !summaryDom.stateMenu.contains(event.target)) closeStateMenu();
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !summaryDom.stateMenu.hidden) closeStateMenu();
         });
         summaryDom.copy.addEventListener("click", async () => {
-          const text = state.selectedClosing?.summary?.content;
+          const text = state.selectedState?.note?.content;
           if (!text) return;
           try {
             await navigator.clipboard.writeText(text);
           } catch (_) {
-            setStatus("Could not copy the summary.", "error");
+            setStatus("Could not copy the note.", "error");
             return;
           }
-          // the Markdown as Codex wrote it, the way session IDs are copied elsewhere
           window.clearTimeout(summaryDom.copy.timer);
           summaryDom.copy.classList.add("is-copied");
           summaryDom.copy.title = "Copied";
           summaryDom.copy.timer = window.setTimeout(() => {
             summaryDom.copy.classList.remove("is-copied");
-            summaryDom.copy.title = "Copy summary";
+            summaryDom.copy.title = "Copy note";
           }, 1200);
         });
-        summaryDom.editPrompt.addEventListener("click", () => openAiSettingsDialog("summaries"));
-        summariesSettingsDom.enabled.addEventListener("change", () => { renderSummariesCard(); saveSummariesEnabled(); });
+        // a choice still waiting for Undo is sent before the page goes away
+        window.addEventListener("pagehide", () => {
+          for (const [sessionId, pending] of state.stripPending) {
+            fetch(`/admin/api/sessions/${encodeURIComponent(sessionId)}/state`, {
+              method: "POST", keepalive: true, credentials: "same-origin",
+              headers: { "content-type": "application/json", "x-csrf-token": state.csrfToken },
+              body: JSON.stringify({ state: pending.choice }),
+            });
+          }
+        });
       }
 
-      function fillSummarySettings(summaries, groups) {
-        const dom = summariesSettingsDom;
-        dom.enabled.checked = Boolean(summaries.enabled);
-        dom.closeAfter.replaceChildren(...(summaries.close_after_days_choices || [7, 14, 30, 60, 90]).map((days) => {
-          const option = document.createElement("option");
-          option.value = String(days);
-          option.textContent = `${days} days without a new exchange`;
-          return option;
-        }));
-        dom.closeAfter.value = String(summaries.close_after_days);
-        dom.skipPinned.checked = Boolean(summaries.skip_pinned);
-        dom.includeSensitive.checked = Boolean(summaries.include_sensitive);
-        const chosen = summaries.group_ids;
+      const STATE_OPTION_LABELS = {
+        expire_after_days: (v) => `${v} days`,
+        decide_within_days: (v) => `${v} days`,
+        paused_ask_again_days: (v) => v == null ? "Never" : `${v} days`,
+        map_active_limit: (v) => v == null ? "All" : `Last ${v}`,
+        map_paused_window: (v) => v == null ? "All" : `Last ${v} days`,
+        map_done_window: (v) => `Last ${v} days`,
+        map_expired_window: (v) => `Last ${v} days`,
+        map_max_days: (v) => `${v} days`,
+        active_chapters: (v) => v == null ? "All" : `Last ${v}`,
+      };
+      const STATE_SELECTS = {
+        expire_after_days: "expireAfter", decide_within_days: "decideWithin", paused_ask_again_days: "askAgain",
+        map_active_limit: "activeLimit", map_paused_window: "pausedWindow", map_done_window: "doneWindow",
+        map_expired_window: "expiredWindow", map_max_days: "maxDays", active_chapters: "chapters",
+      };
+
+      function fillStateSettings(states, groups) {
+        const dom = statesSettingsDom;
+        dom.enabled.checked = Boolean(states.enabled);
+        for (const [key, field] of Object.entries(STATE_SELECTS)) {
+          const choices = states.choices?.[key] || [states[key]];
+          dom[field].replaceChildren(...choices.map((value) => {
+            const option = document.createElement("option");
+            option.value = value == null ? "none" : String(value);
+            option.textContent = STATE_OPTION_LABELS[key](value);
+            return option;
+          }));
+          dom[field].value = states[key] == null ? "none" : String(states[key]);
+        }
+        dom.mapEnabled.checked = states.map_enabled !== false;
+        const chosen = states.group_ids;
         dom.groups.replaceChildren(...groups.map((group) => {
-          // same chips as Search › groups; sensitive groups close too, only their summaries wait for the switch
+          // same chips as Search › groups
           const option = document.createElement("label");
           option.className = "rag-group-option";
           option.style.setProperty("--g", group.color || "#8b93a7");
@@ -10680,66 +11009,105 @@
           }
           return option;
         }));
-        for (const radio of document.querySelectorAll('input[name="summariesCardColor"]')) {
-          radio.checked = radio.value === summaries.card_color;
-        }
-        dom.maxChars.min = summaries.max_chars_range?.[0] || 300;
-        dom.maxChars.max = summaries.max_chars_range?.[1] || 8000;
-        dom.maxChars.value = summaries.max_chars;
-        dom.basePrompt.textContent = summaries.base_prompt || "Summarize this session.";
-        dom.instructions.value = summaries.instructions || "";
-        dom.codexModel.value = summaries.codex_model || "";
-        dom.codexEffort.value = summaries.codex_effort || "low";
-        dom.resolved.textContent = summaries.codex_model ? "" : `Now: ${summaries.resolved_codex_model || "no Codex model listed yet"}`;
-        const counts = summaries.counts || {};
-        dom.counts.textContent = summaries.enabled ? `${counts.closed || 0} closed · ${counts.summarized || 0} summarized` : "";
-        renderSummariesCard();
+        dom.noteModel.value = states.note_model || "";
+        dom.noteEffort.value = states.note_effort || "low";
+        dom.resolved.textContent = states.note_model ? "" : `Now: ${states.resolved_note_model || "no Codex model listed yet"}`;
+        renderStatesCard();
+        refreshFill();
       }
 
-      function renderSummariesCard() {
-        const summaries = state.settings?.summaries;
-        if (!summaries) return;
-        const dom = summariesSettingsDom;
+      function renderStatesCard() {
+        const states = state.settings?.session_states;
+        if (!states) return;
+        const dom = statesSettingsDom;
         const on = dom.enabled.checked;
         dom.card.classList.toggle("is-on", on);
-        dom.label.textContent = on ? "Automatic closing is on" : "Automatic closing is off";
+        dom.label.textContent = on ? "Session states are on" : "Session states are off";
         dom.note.textContent = on
-          ? `Sessions close after ${summaries.close_after_days} days without a new exchange. Models can still read them. Codex writes a summary for each while Runs models is on.`
-          : "Nothing closes on its own and no tokens are spent.";
+          ? `Quiet for ${states.expire_after_days} days, a session waits in the Expiring strip. Without an answer it turns Expired.`
+          : "Nothing expires and no notes are written.";
         dom.hint.textContent = on ? "On" : "Off";
         dom.hint.dataset.tone = on ? "ok" : "off";
       }
 
-      async function saveSummariesEnabled() {
-        const enabled = summariesSettingsDom.enabled.checked;
+      async function saveStatesEnabled() {
+        const enabled = statesSettingsDom.enabled.checked;
         const saved = await saveSettingsRequest(
-          "/admin/api/settings/summaries", { enabled },
-          enabled ? "Automatic closing is on." : "Automatic closing is off.",
+          "/admin/api/settings/session-states", { enabled },
+          enabled ? "Session states are on." : "Session states are off.",
         );
-        if (!saved) { summariesSettingsDom.enabled.checked = !enabled; renderSummariesCard(); }
+        if (!saved) { statesSettingsDom.enabled.checked = !enabled; renderStatesCard(); }
         if (saved) await loadSessions();
       }
 
-      async function saveSummarySettings() {
-        const dom = summariesSettingsDom;
+      async function saveStateSettings() {
+        const dom = statesSettingsDom;
         const boxes = [...dom.groups.querySelectorAll("input[type=checkbox]")];
         const picked = boxes.filter((box) => box.checked).map((box) => box.value);
-        const color = document.querySelector('input[name="summariesCardColor"]:checked')?.value || "frost";
-        const saved = await saveSettingsRequest("/admin/api/settings/summaries", {
-          close_after_days: Number.parseInt(dom.closeAfter.value, 10),
-          skip_pinned: dom.skipPinned.checked,
-          include_sensitive: dom.includeSensitive.checked,
+        const payload = {
           group_ids: picked.length === boxes.length ? null : picked,
-          card_color: color,
-          max_chars: Number.parseInt(dom.maxChars.value, 10),
-          instructions: dom.instructions.value,
-          codex_model: dom.codexModel.value.trim(),
-          codex_effort: dom.codexEffort.value,
-        }, "Summary settings saved.", "summaries");
+          map_enabled: dom.mapEnabled.checked,
+          note_model: dom.noteModel.value.trim(),
+          note_effort: dom.noteEffort.value,
+        };
+        for (const [key, field] of Object.entries(STATE_SELECTS)) {
+          payload[key] = dom[field].value === "none" ? null : Number.parseInt(dom[field].value, 10);
+        }
+        const saved = await saveSettingsRequest("/admin/api/settings/session-states", payload, "Session states saved.", "states");
         if (saved) {
           await loadSessions();
-          if (state.selectedSessionId) refreshClosing(state.selectedSessionId);
+          if (state.selectedSessionId) refreshState(state.selectedSessionId);
         }
+      }
+
+      const FILL_STOPS = {
+        done: "Done.", paused: "Paused.", codex_busy: "Codex is busy; Fill notes again continues.",
+        runs_models_off: "Runs models is off.", disabled: "Session states are off.", failures: "Stopped after failures in a row.",
+        error: "Stopped on an error.", cancelled: "Stopped.",
+      };
+
+      async function refreshFill() {
+        const dom = statesSettingsDom;
+        let payload;
+        try {
+          payload = await api("/admin/api/session-states/fill");
+        } catch (_) {
+          return;
+        }
+        const { estimate, fill } = payload;
+        dom.fillButton.hidden = fill.running;
+        dom.fillPause.hidden = !fill.running;
+        dom.fillButton.disabled = !estimate.sessions;
+        const parts = [];
+        if (fill.running) parts.push(`Writing… ${fill.written} written${fill.failed ? `, ${fill.failed} failed` : ""}`);
+        else if (fill.stopped) parts.push(`${FILL_STOPS[fill.stopped] || "Stopped."} ${fill.written} written${fill.failed ? `, ${fill.failed} failed` : ""}.`);
+        parts.push(estimate.sessions
+          ? `${estimate.sessions} missing · about ${Number(estimate.estimated_tokens).toLocaleString("en-US")} tokens`
+          : "No notes missing");
+        dom.fillStatus.textContent = parts.join(" · ");
+        window.clearTimeout(refreshFill.timer);
+        if (fill.running) refreshFill.timer = window.setTimeout(refreshFill, 3000);
+      }
+
+      function bindStateSettingsEvents() {
+        const dom = statesSettingsDom;
+        dom.enabled.addEventListener("change", () => { renderStatesCard(); saveStatesEnabled(); });
+        dom.fillButton.addEventListener("click", async () => {
+          try {
+            await api("/admin/api/session-states/fill/start", { method: "POST" });
+          } catch (error) {
+            setStatus(error.message, "error");
+          }
+          refreshFill();
+        });
+        dom.fillPause.addEventListener("click", async () => {
+          try {
+            await api("/admin/api/session-states/fill/pause", { method: "POST" });
+          } catch (error) {
+            setStatus(error.message, "error");
+          }
+          refreshFill();
+        });
       }
 
       function renderThreadSensitiveGuard() {
