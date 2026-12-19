@@ -37,6 +37,7 @@ from app.search import (
     SearchConfig,
     SearchService,
 )
+from app.session_states import SessionStates
 from app.session_summaries import SessionSummaries, SummaryError
 from app.session_titles import (
     AI_RENAME_DEFAULT_MAX_WORDS,
@@ -199,6 +200,8 @@ class AdminHandlers:
             api_suggest=self._api_title,
             fallback_model=lambda: self.store.get_strand_settings()["model"],
         )
+        # Session states (Active, Paused, Done, Expired) and their settings.
+        self.states = SessionStates(store)
         # Closing old sessions and writing their summaries; app.main drives the queue.
         self.summaries = SessionSummaries(
             store,
@@ -2195,6 +2198,7 @@ class AdminHandlers:
             },
             "titles": self.titles.payload(),
             "summaries": self.summaries.payload(),
+            "session_states": self.states.payload(),
             "api": {
                 "openai": {"configured": bool(openai_key), "preview": _secret_preview(openai_key) if openai_key else ""},
                 "cohere": {"configured": bool(cohere_key), "preview": _secret_preview(cohere_key) if cohere_key else ""},

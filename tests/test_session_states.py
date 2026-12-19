@@ -4,16 +4,24 @@ from typing import Any
 
 import pytest
 
+import json
+
 from app.session_states import (
     ACTIVE,
     DAY_SECONDS,
     DONE,
     EXPIRED,
     EXPIRING,
+    LEGACY_SETTINGS_KEY,
     PAUSED,
+    SETTINGS_KEY,
+    SessionStates,
+    StateError,
     default_settings,
     is_read_only,
+    read_settings,
     session_state,
+    validate_settings,
 )
 from app.storage import Store
 
@@ -137,3 +145,97 @@ def test_store_refuses_unknown_states_and_sessions(tmp_path):
         store.set_session_state("s1", "expired")
     with pytest.raises(ValueError):
         store.set_session_state("missing", DONE)
+
+
+# ---------- settings ----------
+
+def test_defaults_when_nothing_is_stored():
+    assert read_settings(None) == default_settings()
+    assert read_settings("not json") == default_settings()
+
+
+def test_the_summaries_choices_carry_over_once():
+    legacy = json.dumps({"enabled": True, "close_after_days": 14, "group_ids": ["work"], "skip_pinned": False, "card_color": "paper"})
+    carried = read_settings(None, legacy)
+    assert carried["enabled"] is True
+    assert carried["expire_after_days"] == 14
+    assert carried["group_ids"] == ["work"]
+    assert "close_after_days" not in carried and "card_color" not in carried
+    # once the new settings exist, the old ones are ignored
+    assert read_settings(json.dumps({"enabled": False}), legacy)["enabled"] is False
+
+
+def test_one_unreadable_stored_value_keeps_its_default_only():
+    settings = read_settings(json.dumps({"expire_after_days": 45, "decide_within_days": 3}))
+    assert settings["expire_after_days"] == 30
+    assert settings["decide_within_days"] == 3
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"close_after_days": 30},
+        {"expire_after_days": 45},
+        {"expire_after_days": True},
+        {"decide_within_days": "7"},
+        {"paused_ask_again_days": 0},
+        {"map_max_days": 365},
+        {"active_chapters": 4},
+        {"enabled": "yes"},
+        {"group_ids": "work"},
+        {"group_ids": [""]},
+        {"note_model": True},
+        {"note_model": "x" * 97},
+        {"note_effort": "extreme"},
+    ],
+)
+def test_settings_validation_refuses(payload):
+    with pytest.raises(StateError) as error:
+        validate_settings(payload, default_settings())
+    assert error.value.code == "settings_invalid"
+
+
+def test_settings_validation_accepts_every_choice():
+    settings = validate_settings(
+        {
+            "enabled": True, "expire_after_days": 90, "decide_within_days": 14, "paused_ask_again_days": None,
+            "map_active_limit": None, "map_paused_window": 30, "map_done_window": 30, "map_expired_window": 90,
+            "map_max_days": 180, "active_chapters": None, "note_model": "  gpt-6-luna  ", "note_effort": "medium",
+            "group_ids": ["a", "a", "b"],
+        },
+        default_settings(),
+    )
+    assert settings["paused_ask_again_days"] is None
+    assert settings["note_model"] == "gpt-6-luna"
+    assert settings["group_ids"] == ["a", "b"]
+
+
+def test_first_save_retires_the_summaries_prototype(tmp_path):
+    store = Store(tmp_path / "bridge.sqlite3")
+    for session_id in ("s1", "s2"):
+        store.create_session(session_id, session_id)
+        store.queue_session_summary(session_id)
+    store.set_app_setting(LEGACY_SETTINGS_KEY, json.dumps({"enabled": True, "close_after_days": 60}))
+    states = SessionStates(store)
+    assert states.settings()["expire_after_days"] == 60
+
+    saved = states.save_settings({"decide_within_days": 3})
+    assert saved["enabled"] is True and saved["expire_after_days"] == 60 and saved["decide_within_days"] == 3
+    assert store.get_app_setting(LEGACY_SETTINGS_KEY) is None
+    assert store.list_session_summaries() == {}
+    assert json.loads(store.get_app_setting(SETTINGS_KEY))["decide_within_days"] == 3
+
+    # a later save deletes nothing written since
+    store.queue_session_summary("s1")
+    states.save_settings({"map_enabled": False})
+    assert set(store.list_session_summaries()) == {"s1"}
+
+
+def test_admin_settings_payload_carries_session_states(admin_client):
+    client, _csrf = admin_client()
+    response = client.get("/admin/api/settings")
+    assert response.status_code == 200, response.text
+    block = response.json()["settings"]["session_states"]
+    assert block["expire_after_days"] == 30
+    assert block["choices"]["map_max_days"] == [30, 90, 180]
