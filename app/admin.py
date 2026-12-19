@@ -201,7 +201,11 @@ class AdminHandlers:
             fallback_model=lambda: self.store.get_strand_settings()["model"],
         )
         # Session states (Active, Paused, Done, Expired) and their settings.
-        self.states = SessionStates(store)
+        self.states = SessionStates(
+            store,
+            codex_client,
+            fallback_model=lambda: self.store.get_strand_settings()["model"],
+        )
         # Closing old sessions and writing their summaries; app.main drives the queue.
         self.summaries = SessionSummaries(
             store,

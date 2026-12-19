@@ -14,18 +14,30 @@ sessions never expire. This replaces the closing rule in app.session_summaries.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+import logging
+import re
+import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from app.codex_app_server import CodexAppServerError, CodexUnavailableError
 from app.strands import STRAND_EFFORTS
 
 if TYPE_CHECKING:
     from app.storage import Store
 
+logger = logging.getLogger(__name__)
+
 DAY_SECONDS = 86_400
 SETTINGS_KEY = "session_states.settings"
 # The Summaries prototype this replaces; read once to carry its choices over, removed on first save.
 LEGACY_SETTINGS_KEY = "summaries.settings"
+# When Session states was first saved. Notes for states that began earlier wait for Fill notes,
+# so switching the feature on never back-fills old sessions on its own.
+NOTES_FROM_KEY = "session_states.notes_from"
 
 ACTIVE = "active"
 EXPIRING = "expiring"
@@ -217,17 +229,141 @@ def is_read_only(state: dict[str, Any]) -> bool:
     return state["state"] in READ_ONLY_STATES
 
 
-class SessionStates:
-    """Settings and, later, the note queue for session states."""
+# ---------- notes for models ----------
 
-    def __init__(self, store: Store):
+NOTE_MAX_CHARS = 240
+NOTE_MAX_SENTENCES = 2
+# A note needs the gist, not the whole transcript: title, chapter titles and the last few turns.
+NOTE_INPUT_MAX_CHARS = 24_000
+NOTE_TURN_MAX_CHARS = 4_000
+NOTE_TIMEOUT_SECONDS = 180.0
+FAILURE_LIMIT = 3
+CHARS_PER_TOKEN = 4
+PROMPT_OVERHEAD_TOKENS = 300
+CODEX_MODELS_SETTING_KEY = "codex.models.catalog"
+
+NOTE_KIND = {PAUSED: "paused", DONE: "done", EXPIRED: "expired"}
+
+NOTE_BASE_PROMPT = (
+    "Write a short note about this conversation for another AI model that has never seen it. "
+    "Name the subject first, in plain words, and explain any project-internal name you use. "
+    "Write in the language of the conversation. Use only what the transcript says."
+)
+NOTE_KIND_PROMPTS = {
+    "paused": (
+        "The user paused this conversation to come back later. In at most two sentences and 240 characters: "
+        "the problem the user came with, where the discussion stopped, and what is still open."
+    ),
+    "done": (
+        "The user marked this conversation as done. In at most two sentences and 240 characters: "
+        "what it was about and where it got to: the conclusion, decision or result."
+    ),
+    "expired": (
+        "The user did not come back to this conversation. Give a short label of what it was about (4-8 words), "
+        "then 3-6 keywords, all joined by ' · '. No full sentences, at most 240 characters."
+    ),
+}
+NOTE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"note": {"type": "string"}},
+    "required": ["note"],
+    "additionalProperties": False,
+}
+
+# Abbreviations whose dot does not end a sentence (Polish and English, the languages Bridge sees most).
+_ABBREVIATIONS = ("np.", "m.in.", "tj.", "itp.", "itd.", "tzn.", "ok.", "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.")
+_SENTENCE_END = re.compile(r"[.!?…]+[\"”»)]*(?=\s|$)")
+
+
+def count_sentences(text: str) -> int:
+    """Sentences in a short note; dots of common abbreviations and decimals do not count."""
+    cleaned = text.strip()
+    for abbreviation in _ABBREVIATIONS:
+        cleaned = re.sub(rf"(?i)(?<!\w){re.escape(abbreviation)}", abbreviation.replace(".", ""), cleaned)
+    ends = len(_SENTENCE_END.findall(cleaned))
+    # A note without a closing full stop still holds one sentence.
+    if cleaned and not _SENTENCE_END.search(cleaned[-3:]):
+        ends += 1
+    return ends
+
+
+def note_problem(kind: str, text: str) -> str | None:
+    """Why a note breaks its shape, or None when it is fine."""
+    note = text.strip()
+    if not note:
+        return "the note is empty"
+    if len(note) > NOTE_MAX_CHARS:
+        return f"the note has {len(note)} characters; the limit is {NOTE_MAX_CHARS}"
+    if kind == "expired":
+        parts = [part.strip() for part in note.split("·")]
+        if len(parts) < 3 or not all(parts):
+            return "an expired note is a short label and keywords joined by ' · '"
+        return None
+    if count_sentences(note) > NOTE_MAX_SENTENCES:
+        return f"the note has more than {NOTE_MAX_SENTENCES} sentences"
+    return None
+
+
+def render_note_input(title: str, chapters: list[str], exchanges: list[Any]) -> str:
+    """Title, chapter titles and as many of the last turns as fit, oldest of them first."""
+    head = [f"Session title: {title}"]
+    if chapters:
+        head.append("Chapters: " + " | ".join(chapters))
+    budget = NOTE_INPUT_MAX_CHARS - sum(len(line) + 1 for line in head)
+    turns: list[str] = []
+    for exchange in reversed(exchanges):
+        answer = "" if exchange.assistant_masked_at is not None else exchange.assistant_response
+        block = (
+            f"HUMAN:\n{exchange.user_message[:NOTE_TURN_MAX_CHARS]}\n"
+            f"{exchange.model_name.upper()}:\n{answer[:NOTE_TURN_MAX_CHARS]}"
+        ).rstrip()
+        if turns and len(block) + 2 > budget:
+            break
+        turns.insert(0, block[:budget])
+        budget -= len(block) + 2
+    skipped = len(exchanges) - len(turns)
+    lead = [f"[{skipped} earlier turns left out]"] if skipped else []
+    return "\n".join(head) + "\n\nLast turns:\n" + "\n\n".join(lead + turns)
+
+
+def compose_note_prompt(kind: str, note_input: str) -> str:
+    return f"{NOTE_BASE_PROMPT}\n\n{NOTE_KIND_PROMPTS[kind]}\n\nConversation:\n<<<\n{note_input}\n>>>"
+
+
+def note_prompt_hash(kind: str) -> str:
+    return hashlib.sha256(json.dumps([NOTE_BASE_PROMPT, NOTE_KIND_PROMPTS[kind]]).encode("utf-8")).hexdigest()[:16]
+
+
+class CodexNotReady(Exception):
+    """Codex is busy or unreachable; the note stays queued for a later check."""
+
+
+class SessionStates:
+    """Session-state settings, each session's state, and the queue that writes notes for models."""
+
+    def __init__(self, store: Store, codex: Any | None = None, *, fallback_model: Callable[[], str] = lambda: ""):
         self.store = store
+        self.codex = codex
+        self._fallback_model = fallback_model
+        self._task: asyncio.Task[None] | None = None
+        self._single: set[asyncio.Task[None]] = set()
+        self._in_flight: set[str] = set()
+        self._fill: dict[str, Any] = {"running": False, "written": 0, "failed": 0, "stopped": None}
+        self._fill_pause = False
+
+    # ----- settings -----
 
     def settings(self) -> dict[str, Any]:
         return read_settings(self.store.get_app_setting(SETTINGS_KEY), self.store.get_app_setting(LEGACY_SETTINGS_KEY))
 
+    def saved(self) -> bool:
+        """Whether the owner saved Session states yet; until then the Summaries prototype keeps running."""
+        return self.store.get_app_setting(SETTINGS_KEY) is not None
+
     def save_settings(self, payload: Any) -> dict[str, Any]:
         settings = validate_settings(payload, self.settings())
+        if not self.saved():
+            self.store.set_app_setting(NOTES_FROM_KEY, str(int(time.time())))
         self.store.set_app_setting(SETTINGS_KEY, json.dumps(settings, ensure_ascii=False))
         # The first save retires the Summaries prototype: its settings and its few long summaries.
         if self.store.get_app_setting(LEGACY_SETTINGS_KEY) is not None:
@@ -235,8 +371,342 @@ class SessionStates:
             self.store.delete_all_session_summaries()
         return settings
 
+    def resolved_model(self) -> str:
+        # Imported here: session_titles imports the store, which imports app.session_summaries.
+        from app.session_titles import newest_luna
+
+        chosen = self.settings()["note_model"]
+        if chosen:
+            return chosen
+        try:
+            catalog = json.loads(self.store.get_app_setting(CODEX_MODELS_SETTING_KEY) or "{}")
+        except ValueError:
+            catalog = {}
+        models = catalog.get("models") if isinstance(catalog, dict) else None
+        listed = [model for model in models or [] if isinstance(model, dict) and model.get("model")]
+        return newest_luna(listed) or self._fallback_model()
+
     def payload(self) -> dict[str, Any]:
         return {
             **self.settings(),
             "choices": {key: list(choices) for key, choices in CHOICES.items()},
+            "resolved_note_model": self.resolved_model(),
+            "codex_configured": self.codex is not None,
+            "running": self.running(),
+            "fill": dict(self._fill),
         }
+
+    # ----- states -----
+
+    def _state(self, settings: dict[str, Any], row: dict[str, Any], note: dict[str, Any] | None, now: int) -> dict[str, Any]:
+        state = session_state(
+            settings,
+            last_turn_at=row["last_turn_at"],
+            pinned=bool(row["pinned"]),
+            group_id=row["group_id"],
+            reopened_until=row.get("reopened_until"),
+            stored_state=row.get("state"),
+            state_set_at=row.get("state_set_at"),
+            now=now,
+        )
+        return {**state, "read_only": is_read_only(state), "note": self._note_view(note, row, state)}
+
+    @staticmethod
+    def _note_view(note: dict[str, Any] | None, row: dict[str, Any], state: dict[str, Any]) -> dict[str, Any] | None:
+        if note is None or not note.get("kind"):
+            # rows without a kind are long summaries from the prototype, not notes
+            return None
+        last = row.get("last_exchange_id")
+        behind = last is not None and (note["upto_exchange_id"] or 0) < last
+        wrong_kind = NOTE_KIND.get(state["state"]) not in (None, note["kind"])
+        return {**note, "outdated": bool(note["content"]) and (behind or wrong_kind), "edited": note.get("edited_at") is not None}
+
+    def states(self, *, now: int | None = None) -> dict[str, dict[str, Any]]:
+        current = int(now if now is not None else time.time())
+        settings = self.settings()
+        notes = self.store.list_session_summaries()
+        return {
+            row["session_id"]: self._state(settings, row, notes.get(row["session_id"]), current)
+            for row in self.store.list_session_activity()
+        }
+
+    def state_for(self, session_id: str, *, now: int | None = None) -> dict[str, Any] | None:
+        row = self.store.get_session_activity(session_id)
+        if row is None:
+            return None
+        current = int(now if now is not None else time.time())
+        return self._state(self.settings(), row, self.store.get_session_summary(session_id), current)
+
+    # ----- the note queue -----
+
+    def _note_due(self, state: dict[str, Any]) -> str | None:
+        """The kind of note a session needs now, or None."""
+        kind = NOTE_KIND.get(state["state"])
+        if kind is None:
+            return None
+        note = state["note"]
+        if note is None:
+            return kind
+        if note["status"] in ("queued", "running"):
+            return kind
+        if note["kind"] != kind:
+            return kind
+        if note["status"] == "failed":
+            return None  # waits for Rewrite
+        if note["edited"]:
+            return None  # the owner's wording stays until Rewrite
+        return kind if note["outdated"] else None
+
+    def notes_from(self) -> int:
+        try:
+            return int(self.store.get_app_setting(NOTES_FROM_KEY) or 0)
+        except ValueError:
+            return 0
+
+    def candidates(self, *, now: int | None = None, everything: bool = False) -> list[tuple[str, str]]:
+        """(session_id, kind) for every note to write, oldest change first. Sensitive groups get none.
+
+        Without ``everything`` (the automatic queue), only states that began after Session states
+        was first saved count; the rest are Fill notes' job.
+        """
+        current = int(now if now is not None else time.time())
+        since_floor = 0 if everything else self.notes_from()
+        settings = self.settings()
+        sensitive = {group["group_id"] for group in self.store.list_session_groups() if group.get("is_sensitive")}
+        notes = self.store.list_session_summaries()
+        due: list[tuple[int, str, str]] = []
+        for row in self.store.list_session_activity():
+            if not row["exchange_count"] or row["group_id"] in sensitive:
+                continue
+            state = self._state(settings, row, notes.get(row["session_id"]), current)
+            kind = self._note_due(state)
+            if kind and (state["since"] or 0) >= since_floor:
+                due.append((state["since"] or 0, row["session_id"], kind))
+        return [(session_id, kind) for _, session_id, kind in sorted(due)]
+
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def recover(self) -> None:
+        self.store.requeue_running_summaries()
+
+    async def tick(self, *, now: int | None = None) -> bool:
+        """Start working through due notes; only once Session states is saved, enabled and Runs models is on."""
+        if self.running() or self.codex is None:
+            return False
+        if not await asyncio.to_thread(self.saved):
+            return False
+        settings = await asyncio.to_thread(self.settings)
+        if not settings["enabled"] or not (await asyncio.to_thread(self.store.get_token_features))["enabled"]:
+            return False
+        if not await asyncio.to_thread(self.candidates, now=now):
+            return False
+        self._task = asyncio.create_task(self._drain())
+        return True
+
+    async def _drain(self, *, fill: bool = False) -> None:
+        failures = 0
+        tried: set[str] = set()
+        stopped = "done"
+        try:
+            while True:
+                if not (await asyncio.to_thread(self.store.get_token_features))["enabled"]:
+                    stopped = "runs_models_off"
+                    return
+                if not (await asyncio.to_thread(self.settings))["enabled"]:
+                    stopped = "disabled"
+                    return
+                if fill and self._fill_pause:
+                    stopped = "paused"
+                    return
+                found = await asyncio.to_thread(lambda: self.candidates(everything=fill))
+                queue = [item for item in found if item[0] not in tried]
+                if not queue:
+                    return
+                session_id, kind = queue[0]
+                tried.add(session_id)
+                try:
+                    ok = await self._write(session_id, kind)
+                except CodexNotReady as exc:
+                    logger.info("Notes wait for the next check: %s", exc)
+                    stopped = "codex_busy"
+                    return
+                if fill:
+                    self._fill["written" if ok else "failed"] += 1
+                failures = 0 if ok else failures + 1
+                if failures >= FAILURE_LIMIT:
+                    logger.info("Notes stopped after %s failures in a row", FAILURE_LIMIT)
+                    stopped = "failures"
+                    return
+        except asyncio.CancelledError:
+            stopped = "cancelled"
+            raise
+        except Exception:
+            stopped = "error"
+            logger.exception("Note queue stopped on an unexpected error")
+        finally:
+            if fill:
+                self._fill.update(running=False, stopped=stopped)
+
+    # ----- Fill notes -----
+
+    def fill_estimate(self) -> dict[str, Any]:
+        """How many notes Fill notes would write and roughly how many tokens it would read."""
+        due = self.candidates(everything=True)
+        tokens = 0
+        for session_id, _kind in due:
+            chars = sum(
+                len(exchange.user_message) + len(exchange.assistant_response)
+                for exchange in self.store.list_exchanges(session_id)
+            )
+            tokens += min(chars, NOTE_INPUT_MAX_CHARS) // CHARS_PER_TOKEN + PROMPT_OVERHEAD_TOKENS
+        return {"sessions": len(due), "estimated_tokens": tokens}
+
+    def start_fill(self) -> dict[str, Any]:
+        if self.codex is None:
+            raise StateError("Codex App Server is not configured.", code="codex_unavailable")
+        if not self.saved() or not self.settings()["enabled"]:
+            raise StateError("Switch Session states on first.", code="disabled")
+        if not self.store.get_token_features()["enabled"]:
+            raise StateError("Turn Runs models on first.", code="runs_models_off")
+        if self.running():
+            raise StateError("Notes are being written right now.", code="notes_running")
+        self._fill_pause = False
+        self._fill = {"running": True, "written": 0, "failed": 0, "stopped": None}
+        self._task = asyncio.get_running_loop().create_task(self._drain(fill=True))
+        return dict(self._fill)
+
+    def pause_fill(self) -> dict[str, Any]:
+        """Stop Fill notes after the note being written now."""
+        self._fill_pause = True
+        return dict(self._fill)
+
+    def rewrite(self, session_id: str) -> dict[str, Any]:
+        """Write the note again now, whatever the Runs models switch says."""
+        if self.codex is None:
+            raise StateError("Codex App Server is not configured.", code="codex_unavailable")
+        state = self.state_for(session_id)
+        if state is None:
+            raise StateError(f"Unknown session_id: {session_id}", code="session_unknown")
+        kind = NOTE_KIND.get(state["state"])
+        if kind is None:
+            raise StateError("Active sessions have no note: models read their chapters.", code="no_note")
+        if session_id in self._in_flight:
+            raise StateError("This note is being written right now.", code="note_running")
+        self.store.queue_session_summary(session_id, kind=kind)
+        task = asyncio.get_running_loop().create_task(self._write_quietly(session_id, kind))
+        self._single.add(task)
+        task.add_done_callback(self._single.discard)
+        return self.state_for(session_id) or state
+
+    def edit(self, session_id: str, text: Any) -> dict[str, Any]:
+        state = self.state_for(session_id)
+        if state is None:
+            raise StateError(f"Unknown session_id: {session_id}", code="session_unknown")
+        kind = NOTE_KIND.get(state["state"])
+        if kind is None:
+            raise StateError("Active sessions have no note: models read their chapters.", code="no_note")
+        if not isinstance(text, str) or not text.strip():
+            raise StateError("Write the note first.", code="note_invalid")
+        if len(text.strip()) > NOTE_MAX_CHARS:
+            raise StateError(f"A note is at most {NOTE_MAX_CHARS} characters.", code="note_invalid")
+        row = self.store.get_session_activity(session_id) or {}
+        self.store.edit_session_note(session_id, text.strip(), kind=kind, upto_exchange_id=row.get("last_exchange_id"))
+        return self.state_for(session_id) or state
+
+    async def _write_quietly(self, session_id: str, kind: str) -> None:
+        try:
+            await self._write(session_id, kind)
+        except CodexNotReady as exc:
+            await asyncio.to_thread(self.store.fail_session_summary, session_id, str(exc))
+        except Exception:
+            logger.exception("Note for %s failed", session_id)
+
+    def _note_input(self, session_id: str) -> tuple[str, list[Any]]:
+        session = self.store.get_session(session_id)
+        exchanges = self.store.list_exchanges(session_id)
+        chapters = [strand["title"] for strand in self.store.list_strands(session_id) if strand.get("status") == "accepted"]
+        return render_note_input(session.title if session else session_id, chapters, exchanges), exchanges
+
+    async def _ask(self, prompt: str, model: str, effort: str) -> str:
+        try:
+            raw = await self.codex.extract_structured(
+                prompt,
+                model=model,
+                effort=effort,
+                output_schema=json.loads(json.dumps(NOTE_OUTPUT_SCHEMA)),
+                timeout_seconds=NOTE_TIMEOUT_SECONDS,
+            )
+        except CodexUnavailableError as exc:
+            raise CodexNotReady(str(exc) or "Codex App Server is unavailable.") from exc
+        except ValueError as exc:
+            # The client raises ValueError when every conversation slot is taken.
+            if "Codex" in str(exc) and ("active" in str(exc) or "in progress" in str(exc)):
+                raise CodexNotReady("Codex is busy. Try again in a moment.") from exc
+            raise
+        return str(raw.get("note") or "").strip()
+
+    async def _write(self, session_id: str, kind: str) -> bool:
+        """Write one note. Returns False when it failed; raises CodexNotReady to leave it queued."""
+        if session_id in self._in_flight:
+            return True
+        self._in_flight.add(session_id)
+        try:
+            settings = await asyncio.to_thread(self.settings)
+            note_input, exchanges = await asyncio.to_thread(self._note_input, session_id)
+            if not exchanges:
+                await asyncio.to_thread(self.store.fail_session_summary, session_id, "The session has no exchanges.")
+                return False
+            model = await asyncio.to_thread(self.resolved_model)
+            prompt = compose_note_prompt(kind, note_input)
+            await asyncio.to_thread(lambda: self.store.start_session_summary(session_id, model, kind=kind))
+            asked = prompt
+            note = ""
+            problem: str | None = "not asked yet"
+            # One retry with the reason: a model given a limit sometimes overshoots it once.
+            for _attempt in range(2):
+                try:
+                    note = await self._ask(asked, model, settings["note_effort"])
+                except CodexNotReady:
+                    await asyncio.to_thread(lambda: self.store.queue_session_summary(session_id, kind=kind))
+                    raise
+                problem = note_problem(kind, note)
+                if problem is None:
+                    break
+                asked = f"{prompt}\n\nYour previous answer was rejected because {problem}. Answer again:\n{note}"
+            if problem is not None:
+                await asyncio.to_thread(self.store.fail_session_summary, session_id, f"Rejected twice: {problem}.")
+                return False
+            tokens = len(prompt) // CHARS_PER_TOKEN + PROMPT_OVERHEAD_TOKENS
+            await asyncio.to_thread(
+                lambda: self.store.finish_session_summary(
+                    session_id,
+                    note,
+                    upto_exchange_id=exchanges[-1].exchange_id,
+                    exchange_count=len(exchanges),
+                    model=model,
+                    prompt_hash=note_prompt_hash(kind),
+                    estimated_tokens=tokens,
+                    kind=kind,
+                )
+            )
+            return True
+        except CodexNotReady:
+            raise
+        except (CodexAppServerError, ValueError) as exc:
+            await asyncio.to_thread(self.store.fail_session_summary, session_id, str(exc) or exc.__class__.__name__)
+            return False
+        finally:
+            self._in_flight.discard(session_id)
+
+    async def wait(self) -> None:
+        tasks = [task for task in (self._task, *self._single) if task is not None and not task.done()]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def close(self) -> None:
+        tasks = [task for task in (self._task, *self._single) if task is not None and not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)

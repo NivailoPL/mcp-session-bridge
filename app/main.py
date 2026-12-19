@@ -156,6 +156,12 @@ async def _chapter_schedule_monitor() -> None:
             raise
         except Exception:
             logger.exception("Summary queue check failed")
+        try:
+            await admin.states.tick()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Note queue check failed")
 
 
 @asynccontextmanager
@@ -167,6 +173,7 @@ async def app_lifespan(_: Any):
         await asyncio.to_thread(chapter_automation.recover)
         await asyncio.to_thread(topic_runtime.recover)
         await asyncio.to_thread(admin.summaries.recover)
+        await asyncio.to_thread(admin.states.recover)
         chapter_monitor = asyncio.create_task(_chapter_schedule_monitor())
         try:
             # Reaching this point is the final startup step before the app is ready to serve.
@@ -186,6 +193,7 @@ async def app_lifespan(_: Any):
             await strand_runtime.close()
             await admin.titles.close()
             await admin.summaries.close()
+            await admin.states.close()
             await topic_runtime.close()
             await codex.close()
 

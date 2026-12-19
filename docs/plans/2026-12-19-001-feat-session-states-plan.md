@@ -22,6 +22,7 @@ execution: code
 ## Progress
 
 - 2026-12-19: plan written after the owner accepted the mockup.
+- 2026-12-19: phase 1 implemented (U1–U4) in `app/session_states.py`. Deviation: `app/session_summaries.py` stays in place until U7, so the running app keeps working between phases; it now ignores note rows (rows with a `kind`). Handoff: the note queue runs only once Session states has been saved, and the first save retires the Summaries settings, so the two never run together. Notes for states that began before that first save (`session_states.notes_from`) are left to Fill notes, so switching on never back-fills by itself. Fill notes respects Runs models, like Fill now for chapters. Sentence counting ignores common Polish and English abbreviations and decimals.
 
 ---
 

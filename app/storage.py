@@ -682,6 +682,10 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             # NULL means no decision. Expiring and Expired are derived (app.session_states).
             self._ensure_column(conn, "sessions", "state", "TEXT")
             self._ensure_column(conn, "sessions", "state_set_at", "INTEGER")
+            # Notes for models reuse session_summaries: which state a note was written for
+            # ("paused", "done" or "expired") and when the owner last edited it by hand.
+            self._ensure_column(conn, "session_summaries", "kind", "TEXT")
+            self._ensure_column(conn, "session_summaries", "edited_at", "INTEGER")
             self._ensure_column(conn, "session_groups", "is_sensitive", "INTEGER NOT NULL DEFAULT 0")
             # The owner's one-line note on what the group is for; empty when unset.
             self._ensure_column(conn, "session_groups", "description", "TEXT NOT NULL DEFAULT ''")
@@ -3222,6 +3226,8 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             "estimated_tokens": row["estimated_tokens"],
             "written_at": row["written_at"],
             "updated_at": row["updated_at"],
+            "kind": row["kind"],
+            "edited_at": row["edited_at"],
         }
 
     def list_session_summaries(self) -> dict[str, dict[str, Any]]:
@@ -3246,12 +3252,15 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 (session_id, *fields.values()),
             )
 
-    def queue_session_summary(self, session_id: str) -> None:
+    def queue_session_summary(self, session_id: str, *, kind: str | None = None) -> None:
         """Waiting for Codex. A summary written earlier stays readable until the new one lands."""
-        self._upsert_summary(session_id, status="queued", error=None)
+        extra = {"kind": kind} if kind else {}
+        self._upsert_summary(session_id, status="queued", error=None, **extra)
 
-    def start_session_summary(self, session_id: str, model: str) -> None:
-        self._upsert_summary(session_id, status="running", error=None, model=model)
+    def start_session_summary(self, session_id: str, model: str, *, kind: str | None = None) -> None:
+        # a note carries its kind from the start, so a failed one is still a note, not a summary
+        extra = {"kind": kind} if kind else {}
+        self._upsert_summary(session_id, status="running", error=None, model=model, **extra)
 
     def finish_session_summary(
         self,
@@ -3263,10 +3272,13 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
         model: str,
         prompt_hash: str,
         estimated_tokens: int,
+        kind: str | None = None,
     ) -> None:
         self._upsert_summary(
             session_id,
             status="done",
+            kind=kind,
+            edited_at=None,
             content=content,
             upto_exchange_id=upto_exchange_id,
             exchange_count=exchange_count,
@@ -3275,6 +3287,14 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             estimated_tokens=estimated_tokens,
             error=None,
             written_at=int(time.time()),
+        )
+
+    def edit_session_note(self, session_id: str, content: str, *, kind: str, upto_exchange_id: int | None) -> None:
+        """The owner's own wording; the note queue keeps it until a rewrite or a new state."""
+        now = int(time.time())
+        self._upsert_summary(
+            session_id, status="done", kind=kind, content=content, error=None,
+            upto_exchange_id=upto_exchange_id, edited_at=now, written_at=now,
         )
 
     def fail_session_summary(self, session_id: str, error: str) -> None:

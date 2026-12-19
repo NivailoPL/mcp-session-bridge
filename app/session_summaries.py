@@ -372,7 +372,8 @@ class SessionSummaries:
 
     @staticmethod
     def _summary_view(summary: dict[str, Any] | None, row: dict[str, Any]) -> dict[str, Any] | None:
-        if summary is None:
+        if summary is None or summary.get("kind"):
+            # a row with a kind is a note for models (app.session_states), not a summary
             return None
         last = row.get("last_exchange_id")
         # judged on the text kept, so a summary being rewritten still counts until the new one lands

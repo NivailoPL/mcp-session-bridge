@@ -239,3 +239,299 @@ def test_admin_settings_payload_carries_session_states(admin_client):
     block = response.json()["settings"]["session_states"]
     assert block["expire_after_days"] == 30
     assert block["choices"]["map_max_days"] == [30, 90, 180]
+
+
+# ---------- notes for models ----------
+
+import asyncio
+import time
+
+from app.codex_app_server import CodexUnavailableError
+from app.session_states import (
+    NOTE_INPUT_MAX_CHARS,
+    compose_note_prompt,
+    count_sentences,
+    note_problem,
+    render_note_input,
+)
+
+GOOD_PAUSED = "Rozmowa o zamykaniu wątków w Bridge'u. Stanęło na długości notek."
+GOOD_DONE = "Wątek o ikonach modeli w Bridge'u. Powstała edycja rodzin w ustawieniach."
+GOOD_EXPIRED = "Test podsumowań modelem Astra · koszt · limit 5h · Sol"
+
+
+class FakeCodex:
+    def __init__(self, outcomes: list[Any]):
+        self.outcomes = list(outcomes)
+        self.calls: list[dict[str, Any]] = []
+
+    async def extract_structured(self, message: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"message": message, **kwargs})
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return {"note": outcome}
+
+
+def build(tmp_path, codex: Any = None, **settings: Any) -> tuple[Store, SessionStates]:
+    store = Store(tmp_path / "bridge.sqlite3")
+    runtime = SessionStates(store, codex, fallback_model=lambda: "gpt-5.6-sol")
+    store.set_app_setting(SETTINGS_KEY, json.dumps({**default_settings(), "enabled": True, **settings}))
+    return store, runtime
+
+
+def session_with_turns(store: Store, session_id: str, *, days_ago: float, turns: int = 2, group_id: str = "") -> None:
+    store.create_session(session_id, f"Session {session_id}", group_id=group_id)
+    for index in range(turns):
+        store.save_exchange(session_id, "Claude", f"Question {index}", f"Answer {index}")
+    stamp = int(time.time() - days_ago * DAY)
+    with store._connect() as conn:
+        conn.execute("UPDATE exchanges SET created_at = ?, assistant_created_at = ? WHERE session_id = ?", (stamp, stamp, session_id))
+        conn.execute("UPDATE sessions SET created_at = ? WHERE session_id = ?", (stamp, session_id))
+
+
+def drain(runtime: SessionStates) -> None:
+    async def run() -> None:
+        await runtime.tick()
+        await runtime.wait()
+
+    asyncio.run(run())
+
+
+def test_sentence_count_ignores_abbreviations_and_decimals():
+    assert count_sentences("Rozmowa dotyczy np. GPT i Claude. Stanęło na wersji 2.5.") == 2
+    assert count_sentences("Bez kropki na końcu") == 1
+    assert count_sentences("Jedno. Drugie. Trzecie.") == 3
+    assert count_sentences("Is it done? Yes!") == 2
+
+
+def test_note_shape_rules():
+    assert note_problem("paused", GOOD_PAUSED) is None
+    assert "characters" in note_problem("done", "a" * 241)
+    assert "sentences" in note_problem("done", "Jedno. Drugie. Trzecie.")
+    assert note_problem("expired", GOOD_EXPIRED) is None
+    assert "·" in note_problem("expired", "Test podsumowań modelem Astra i jego koszt.")
+    assert note_problem("paused", "   ") == "the note is empty"
+
+
+def test_pause_writes_a_paused_note(tmp_path):
+    codex = FakeCodex([GOOD_PAUSED])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=31)
+    store.set_session_state("s1", PAUSED)
+    assert runtime.candidates() == [("s1", "paused")]
+
+    drain(runtime)
+    note = runtime.state_for("s1")["note"]
+    assert note["kind"] == "paused" and note["content"] == GOOD_PAUSED and note["status"] == "done"
+    assert runtime.candidates() == []
+    assert "paused this conversation" in codex.calls[0]["message"]
+
+
+def test_a_note_over_the_limit_is_retried_once_then_failed(tmp_path):
+    codex = FakeCodex(["x" * 260, GOOD_DONE])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=2)
+    store.set_session_state("s1", DONE)
+    drain(runtime)
+    assert runtime.state_for("s1")["note"]["content"] == GOOD_DONE
+    assert "rejected because the note has 260 characters" in codex.calls[1]["message"]
+
+    codex.outcomes = ["y" * 260, "z" * 260]
+    session_with_turns(store, "s2", days_ago=2)
+    store.set_session_state("s2", DONE)
+    drain(runtime)
+    note = runtime.state_for("s2")["note"]
+    assert note["status"] == "failed" and "Rejected twice" in note["error"]
+    # a failed note waits for Rewrite
+    assert runtime.candidates() == []
+
+
+def test_changing_state_writes_a_note_of_the_new_kind(tmp_path):
+    codex = FakeCodex([GOOD_PAUSED, GOOD_DONE])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=31)
+    store.set_session_state("s1", PAUSED)
+    drain(runtime)
+    store.set_session_state("s1", DONE)
+    assert runtime.candidates() == [("s1", "done")]
+    drain(runtime)
+    note = runtime.state_for("s1")["note"]
+    assert note["kind"] == "done" and note["content"] == GOOD_DONE
+
+
+def test_time_expired_sessions_get_expired_notes_and_active_ones_none(tmp_path):
+    codex = FakeCodex([GOOD_EXPIRED])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "old", days_ago=40)
+    session_with_turns(store, "waiting", days_ago=32)
+    session_with_turns(store, "fresh", days_ago=1)
+    assert runtime.candidates() == [("old", "expired")]
+    drain(runtime)
+    assert runtime.state_for("old")["note"]["kind"] == "expired"
+    assert runtime.state_for("waiting")["note"] is None
+
+
+def test_runs_models_off_sensitive_groups_and_unsaved_settings_write_nothing(tmp_path):
+    codex = FakeCodex([GOOD_EXPIRED])
+    store, runtime = build(tmp_path, codex)
+    group = store.create_session_group("Deep", "#f472b6", "heart")
+    store.update_session_group(group.group_id, is_sensitive=True)
+    session_with_turns(store, "secret", days_ago=40, group_id=group.group_id)
+    assert runtime.candidates() == []
+
+    session_with_turns(store, "old", days_ago=40)
+    store.set_token_features({"enabled": False})
+    drain(runtime)
+    assert codex.calls == []
+
+    store.set_token_features({"enabled": True})
+    store.delete_app_setting(SETTINGS_KEY)
+    store.set_app_setting(LEGACY_SETTINGS_KEY, json.dumps({"enabled": True}))
+    drain(runtime)
+    assert codex.calls == []
+
+
+def test_unavailable_codex_leaves_the_note_queued_and_restart_requeues(tmp_path):
+    codex = FakeCodex([CodexUnavailableError("down")])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=2)
+    store.set_session_state("s1", DONE)
+    drain(runtime)
+    assert runtime.state_for("s1")["note"] is None or runtime.state_for("s1")["note"]["status"] == "queued"
+    assert runtime.candidates() == [("s1", "done")]
+
+    store.start_session_summary("s1", "gpt")
+    runtime.recover()
+    assert store.get_session_summary("s1")["status"] == "queued"
+
+
+def test_note_input_is_bounded_and_carries_title_chapters_and_last_turns(tmp_path):
+    store = Store(tmp_path / "bridge.sqlite3")
+    store.create_session("long", "Long session")
+    for index in range(40):
+        store.save_exchange("long", "Claude", f"Question {index} " + "q" * 2000, f"Answer {index} " + "a" * 2000)
+    ids = [exchange.exchange_id for exchange in store.list_exchanges("long")]
+    store.create_strand("long", "Pierwszy rozdział", [[ids[0], ids[3]]])
+    text = render_note_input("Long session", ["Pierwszy rozdział"], store.list_exchanges("long"))
+    assert len(text) <= NOTE_INPUT_MAX_CHARS + 200
+    assert text.startswith("Session title: Long session")
+    assert "Chapters: Pierwszy rozdział" in text
+    assert "Question 39" in text and "Question 0 " not in text
+    assert "earlier turns left out" in text
+    assert "Conversation:" in compose_note_prompt("done", text)
+
+
+def test_a_hand_edit_is_kept_until_rewrite(tmp_path):
+    codex = FakeCodex([GOOD_DONE, "Inny opis wątku o ikonach."])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=2)
+    store.set_session_state("s1", DONE)
+    drain(runtime)
+    runtime.edit("s1", "Moje własne zdanie o ikonach.")
+    assert runtime.state_for("s1")["note"]["edited"] is True
+    assert runtime.candidates() == []
+
+    with pytest.raises(StateError):
+        runtime.edit("s1", "z" * 241)
+
+    async def rewrite() -> None:
+        runtime.rewrite("s1")
+        await runtime.wait()
+
+    asyncio.run(rewrite())
+    note = runtime.state_for("s1")["note"]
+    assert note["content"] == "Inny opis wątku o ikonach." and note["edited"] is False
+
+
+def test_active_sessions_have_no_note_to_edit_or_rewrite(tmp_path):
+    store, runtime = build(tmp_path, FakeCodex([]))
+    session_with_turns(store, "s1", days_ago=1)
+    with pytest.raises(StateError) as error:
+        runtime.edit("s1", "Coś")
+    assert error.value.code == "no_note"
+
+
+# ---------- Fill notes ----------
+
+def saved_runtime(tmp_path, codex: Any) -> tuple[Store, SessionStates]:
+    store = Store(tmp_path / "bridge.sqlite3")
+    runtime = SessionStates(store, codex, fallback_model=lambda: "gpt-5.6-sol")
+    return store, runtime
+
+
+def test_switching_on_never_backfills_old_sessions_by_itself(tmp_path):
+    codex = FakeCodex([GOOD_PAUSED])
+    store, runtime = saved_runtime(tmp_path, codex)
+    session_with_turns(store, "old", days_ago=60)
+    session_with_turns(store, "later", days_ago=60)
+    runtime.save_settings({"enabled": True})
+
+    assert runtime.candidates() == []
+    assert ("old", "expired") in runtime.candidates(everything=True)
+
+    store.set_session_state("later", PAUSED)
+    assert runtime.candidates() == [("later", "paused")]
+    drain(runtime)
+    assert [call["message"].count("paused this conversation") for call in codex.calls] == [1]
+    assert runtime.state_for("old")["note"] is None
+
+
+def test_fill_notes_estimates_then_writes_the_rest(tmp_path):
+    codex = FakeCodex([GOOD_EXPIRED, GOOD_EXPIRED])
+    store, runtime = saved_runtime(tmp_path, codex)
+    session_with_turns(store, "a", days_ago=60, turns=3)
+    session_with_turns(store, "b", days_ago=50)
+    session_with_turns(store, "fresh", days_ago=1)
+    runtime.save_settings({"enabled": True})
+
+    estimate = runtime.fill_estimate()
+    assert estimate["sessions"] == 2 and estimate["estimated_tokens"] > 0
+
+    async def fill() -> dict[str, Any]:
+        runtime.start_fill()
+        await runtime.wait()
+        return runtime.payload()["fill"]
+
+    progress = asyncio.run(fill())
+    assert progress == {"running": False, "written": 2, "failed": 0, "stopped": "done"}
+    assert runtime.fill_estimate()["sessions"] == 0
+
+
+def test_fill_notes_stops_on_a_busy_codex_and_needs_runs_models(tmp_path):
+    codex = FakeCodex([GOOD_EXPIRED, CodexUnavailableError("busy")])
+    store, runtime = saved_runtime(tmp_path, codex)
+    for session_id in ("a", "b", "c"):
+        session_with_turns(store, session_id, days_ago=60)
+    runtime.save_settings({"enabled": True})
+
+    async def fill() -> dict[str, Any]:
+        runtime.start_fill()
+        await runtime.wait()
+        return runtime.payload()["fill"]
+
+    progress = asyncio.run(fill())
+    assert progress["written"] == 1 and progress["stopped"] == "codex_busy"
+    assert runtime.fill_estimate()["sessions"] == 2
+
+    store.set_token_features({"enabled": False})
+    with pytest.raises(StateError) as error:
+        runtime.start_fill()
+    assert error.value.code == "runs_models_off"
+
+
+def test_pause_stops_fill_notes_before_the_next_note(tmp_path):
+    codex = FakeCodex([GOOD_EXPIRED])
+    store, runtime = saved_runtime(tmp_path, codex)
+    session_with_turns(store, "a", days_ago=60)
+    runtime.save_settings({"enabled": True})
+
+    async def fill() -> dict[str, Any]:
+        runtime.start_fill()
+        runtime.pause_fill()
+        await runtime.wait()
+        return runtime.payload()["fill"]
+
+    progress = asyncio.run(fill())
+    assert progress["stopped"] == "paused" and progress["written"] == 0
+    assert codex.calls == []
