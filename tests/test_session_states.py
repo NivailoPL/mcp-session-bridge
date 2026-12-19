@@ -535,3 +535,115 @@ def test_pause_stops_fill_notes_before_the_next_note(tmp_path):
     progress = asyncio.run(fill())
     assert progress["stopped"] == "paused" and progress["written"] == 0
     assert codex.calls == []
+
+
+# ---------- what models see ----------
+
+def write_note(store: Store, session_id: str, kind: str, content: str) -> None:
+    store.finish_session_summary(
+        session_id, content, upto_exchange_id=store.list_exchanges(session_id)[-1].exchange_id,
+        exchange_count=2, model="m", prompt_hash="h", estimated_tokens=10, kind=kind,
+    )
+
+
+def map_store(tmp_path, **settings: Any) -> tuple[Store, SessionStates]:
+    store, runtime = build(tmp_path, None, **settings)
+    return store, runtime
+
+
+def test_map_lists_titles_notes_and_chapters_without_ids_or_sensitive_groups(tmp_path):
+    store, runtime = map_store(tmp_path)
+    work = store.create_session_group("Bridge", "#7a7df0", "code", description="Building MCP Session Bridge")
+    deep = store.create_session_group("Deep Talks", "#f472b6", "heart")
+    store.update_session_group(deep.group_id, is_sensitive=True)
+
+    session_with_turns(store, "now-1", days_ago=2, turns=4, group_id=work.group_id)
+    ids = [exchange.exchange_id for exchange in store.list_exchanges("now-1")]
+    for index, title in enumerate(["Jeden", "Dwa", "Trzy", "Cztery"]):
+        store.create_strand("now-1", title, [[ids[index], ids[index]]])
+    session_with_turns(store, "shelf", days_ago=50, group_id=work.group_id)
+    store.set_session_state("shelf", PAUSED)
+    write_note(store, "shelf", "paused", GOOD_PAUSED)
+    session_with_turns(store, "secret", days_ago=50, group_id=deep.group_id)
+    store.set_session_state("secret", PAUSED)
+    write_note(store, "secret", "paused", "Tajne. Bardzo.")
+
+    result = runtime.bridge_map()
+    text = json.dumps(result, ensure_ascii=False)
+    assert result["available"] and result["days"] == 30
+    assert "session_id" not in text
+    for forbidden in ("Session secret", "Deep Talks", "Tajne"):
+        assert forbidden not in text
+    [group] = result["groups"]
+    assert group["group"] == "Bridge" and group["group_purpose"] == "Building MCP Session Bridge"
+    assert group["active"][0]["chapters"] == ["Dwa", "Trzy", "Cztery"]
+    assert group["active"][0]["chapters_shown"] == "last 3 of 4"
+    assert group["paused"][0]["note"] == GOOD_PAUSED
+    assert result["left_out"]["sensitive_groups"] == "never listed"
+
+
+def test_map_days_are_capped_and_windows_apply(tmp_path):
+    store, runtime = map_store(tmp_path, map_max_days=90, map_done_window=14)
+    session_with_turns(store, "old-active", days_ago=60)
+    session_with_turns(store, "done-recent", days_ago=40)
+    store.set_session_state("done-recent", DONE)
+    write_note(store, "done-recent", "done", GOOD_DONE)
+    session_with_turns(store, "done-old", days_ago=40)
+    store.set_session_state("done-old", DONE, now=int(time.time()) - 20 * DAY)
+    write_note(store, "done-old", "done", "Stary opis. Dawno zrobione.")
+
+    default = runtime.bridge_map()
+    assert default["days"] == 30
+    assert "Stary opis" not in json.dumps(default, ensure_ascii=False)
+    assert default["groups"][0]["done"][0]["note"] == GOOD_DONE
+
+    wide = runtime.bridge_map(days=200)
+    assert wide["days"] == 90 and wide["max_days"] == 90
+
+
+def test_map_counts_unwritten_notes_and_can_be_switched_off(tmp_path):
+    store, runtime = map_store(tmp_path)
+    session_with_turns(store, "s1", days_ago=5)
+    store.set_session_state("s1", DONE)
+    result = runtime.bridge_map()
+    assert result["groups"] == [] and result["left_out"]["notes_not_written_yet"] == 1
+
+    runtime.save_settings({"map_enabled": False})
+    off = runtime.bridge_map()
+    assert off["available"] is False and "groups" not in off
+
+
+def test_active_session_without_chapters_shows_its_title_alone(tmp_path):
+    store, runtime = map_store(tmp_path)
+    session_with_turns(store, "s1", days_ago=1)
+    entry = runtime.bridge_map()["groups"][0]["active"][0]
+    assert entry["title"] == "Session s1" and "chapters" not in entry
+
+
+def test_models_cannot_add_to_done_or_expired_but_paused_turns_active(load_main):
+    main = load_main()
+    main.admin.states.save_settings({"enabled": True})
+    session_with_turns(main.store, "done", days_ago=3)
+    main.store.set_session_state("done", DONE)
+    write_note(main.store, "done", "done", GOOD_DONE)
+    session_with_turns(main.store, "old", days_ago=40)
+    session_with_turns(main.store, "shelf", days_ago=40)
+    main.store.set_session_state("shelf", PAUSED)
+
+    with pytest.raises(ValueError, match="is Done"):
+        main.save_exchange("done", "Claude", "More", "Answer")
+    with pytest.raises(ValueError, match="is Expired"):
+        main.save_exchange("old", "Claude", "More", "Answer")
+    uploaded = main.upload_session_file("old", "note.md", "text")
+    assert uploaded["ok"] is False
+
+    overview = main.get_session_overview("done")
+    assert overview["state"] == "Done" and overview["closed"] is True
+    assert overview["note"]["content"] == GOOD_DONE
+    assert main.get_session_transcript_chunk("done", 1)["ok"]
+
+    assert main.save_exchange("shelf", "Claude", "Back to it", "Sure")["ok"]
+    assert main.admin.states.state_for("shelf")["state"] == ACTIVE
+    assert main.get_session_overview("shelf")["state"] == "Active"
+
+    assert main.get_bridge_state()["available"] is True

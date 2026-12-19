@@ -3190,6 +3190,11 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             ).fetchone()
         return self._activity_from_row(row) if row else None
 
+    def session_titles(self) -> dict[str, str]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT session_id, title FROM sessions").fetchall()
+        return {row["session_id"]: row["title"] for row in rows}
+
     def set_session_state(self, session_id: str, state: str | None, *, now: int | None = None) -> None:
         """Store the owner's decision: "paused", "done", or None to clear it."""
         if state not in (None, "paused", "done"):

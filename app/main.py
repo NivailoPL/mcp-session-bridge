@@ -1658,8 +1658,17 @@ def get_session_overview(session_id: str) -> dict[str, Any]:
     }
 
 
+def _read_only_error(session_id: str) -> str | None:
+    """Why a model may not add to this session: Done or Expired, or closed by the Summaries prototype."""
+    if admin.states.active():
+        return admin.states.read_only_error(session_id)
+    return admin.summaries.closed_error(session_id)
+
+
 def _closed_overview(session_id: str) -> dict[str, Any]:
-    """For a closed session: that it is read-only, and its summary when one is written."""
+    """The session's state and note; before Session states is on, the Summaries prototype's closing."""
+    if admin.states.active():
+        return admin.states.overview(session_id)
     state = admin.summaries.state_for(session_id)
     if state is None or not state["closed"]:
         return {}
@@ -1678,6 +1687,16 @@ def _closed_overview(session_id: str) -> dict[str, Any]:
             "note": "Written by a model from the transcript. The transcript chunks stay the source of truth.",
         } if written else None,
     }
+
+
+@mcp.tool()
+def get_bridge_state(days: int = 30) -> dict[str, Any]:
+    """A short map of what the user is working on in Bridge: session titles grouped by group, with the
+    latest chapter titles for active sessions and a one- or two-sentence note for paused, done and
+    expired ones. No transcripts and no session IDs; sensitive groups are never listed. Call it when
+    the user's other threads would help, for example a topic that may connect to earlier work. `days`
+    looks further back, up to the limit the user set."""
+    return admin.states.bridge_map(days)
 
 
 @mcp.tool(structured_output=LARGE_TOOL_STRUCTURED_OUTPUT)
@@ -1755,7 +1774,7 @@ def save_exchange(
     assistant_response: str,
 ) -> dict[str, Any]:
     """Save one full user/model exchange in the shared session transcript."""
-    closed = admin.summaries.closed_error(session_id)
+    closed = _read_only_error(session_id)
     if closed:
         raise ValueError(closed)
     exchange = store.save_exchange(
@@ -1766,6 +1785,8 @@ def save_exchange(
     )
     # Automatic naming runs in the background; the tool answers without waiting for it.
     admin.titles.notify_exchange_saved(exchange.session_id)
+    # A new exchange in a Paused session makes it Active again.
+    admin.states.exchange_saved(exchange.session_id)
     display_timezone = _display_timezone_name()
     return {
         "ok": True,
@@ -1792,7 +1813,7 @@ def upload_session_file(
     mime_type: str = "text/markdown",
 ) -> dict[str, Any]:
     """Save a text file that belongs only to one conversation session."""
-    closed = admin.summaries.closed_error(session_id)
+    closed = _read_only_error(session_id)
     if closed:
         return {"ok": False, "error": closed, "error_code": "session_closed"}
     token = get_access_token()
@@ -1840,7 +1861,7 @@ async def upload_session_pdf(
     content_base64: str,
 ) -> dict[str, Any]:
     """Upload an existing .pdf for one session as base64 (10 MB, 500 pages max). Encrypted PDFs are rejected. OCR is unavailable; image-only PDFs succeed with text_available=false. Retry temporary pdf_worker_busy errors."""
-    closed = admin.summaries.closed_error(session_id)
+    closed = _read_only_error(session_id)
     if closed:
         return {"ok": False, "error": closed, "error_code": "session_closed", "retryable": False}
     token = get_access_token()
