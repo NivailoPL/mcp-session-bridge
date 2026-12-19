@@ -647,3 +647,45 @@ def test_models_cannot_add_to_done_or_expired_but_paused_turns_active(load_main)
     assert main.get_session_overview("shelf")["state"] == "Active"
 
     assert main.get_bridge_state()["available"] is True
+
+
+# ---------- admin API ----------
+
+def test_admin_state_note_settings_and_fill_routes(admin_client, load_main):
+    main = load_main()
+    client, csrf = admin_client(main)
+    headers = {"X-CSRF-Token": csrf}
+    saved = client.put("/admin/api/settings/session-states", json={"enabled": True}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["settings"]["session_states"]["enabled"] is True
+    assert client.put("/admin/api/settings/session-states", json={"expire_after_days": 45}, headers=headers).status_code == 400
+
+    session_with_turns(main.store, "s1", days_ago=40)
+    listed = {item["session_id"]: item for item in client.get("/admin/api/sessions").json()["sessions"]}
+    assert listed["s1"]["state"]["state"] == EXPIRED and listed["s1"]["state"]["read_only"] is True
+    assert "note" not in listed["s1"]["state"]
+
+    paused = client.post("/admin/api/sessions/s1/state", json={"state": "paused"}, headers=headers)
+    assert paused.status_code == 200 and paused.json()["state"]["state"] == PAUSED
+    kept = client.post("/admin/api/sessions/s1/state", json={"state": "active"}, headers=headers)
+    assert kept.json()["state"]["state"] == ACTIVE and kept.json()["state"]["read_only"] is False
+    assert main.save_exchange("s1", "Claude", "More", "Answer")["ok"]
+
+    assert client.post("/admin/api/sessions/s1/state", json={"state": "expired"}, headers=headers).status_code == 400
+    assert client.post("/admin/api/sessions/missing/state", json={"state": "done"}, headers=headers).status_code == 404
+    assert client.post("/admin/api/sessions/s1/state", json={"state": "done"}).status_code in (400, 403)
+
+    client.post("/admin/api/sessions/s1/state", json={"state": "done"}, headers=headers)
+    edited = client.put("/admin/api/sessions/s1/note", json={"content": GOOD_DONE}, headers=headers)
+    assert edited.status_code == 200 and edited.json()["state"]["note"]["content"] == GOOD_DONE
+    assert edited.json()["state"]["models_see_until"] is not None
+    assert client.put("/admin/api/sessions/s1/note", json={"content": "x" * 241}, headers=headers).status_code == 400
+    detail = client.get("/admin/api/sessions/s1").json()
+    assert detail["state"]["note"]["edited"] is True
+
+    fill = client.get("/admin/api/session-states/fill")
+    assert fill.status_code == 200 and "estimate" in fill.json()
+
+    for old in ("/admin/api/sessions/s1/reopen", "/admin/api/sessions/s1/summary/regenerate"):
+        assert client.post(old, headers=headers).status_code in (404, 405)
+    assert client.put("/admin/api/settings/summaries", json={}, headers=headers).status_code in (404, 405)

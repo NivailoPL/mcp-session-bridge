@@ -14,7 +14,7 @@ from typing import Any
 
 from app.anchor_store import ANCHOR_LATER_COLUMNS, ANCHOR_SCHEMA_SQL, AnchorStoreMixin
 from app.topic_store import TOPIC_LATER_COLUMNS, TOPIC_SCHEMA_SQL, TopicStoreMixin
-from app.session_summaries import SUMMARY_SCHEMA_SQL
+from app.session_states import NOTES_SCHEMA_SQL
 from app.image_files import ValidatedImage
 
 from app.time_format import format_timestamp_iso
@@ -651,7 +651,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             # Admin-only highlights and strands (app.anchor_store); additive, no schema bump.
             conn.executescript(ANCHOR_SCHEMA_SQL)
             conn.executescript(TOPIC_SCHEMA_SQL)
-            conn.executescript(SUMMARY_SCHEMA_SQL)
+            conn.executescript(NOTES_SCHEMA_SQL)
             self._allow_topic_context_blocks(conn)
             for table, column, declaration in TOPIC_LATER_COLUMNS:
                 self._ensure_column(conn, table, column, declaration)
@@ -3143,7 +3143,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             updated = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         return _session_from_row(updated)
 
-    # ---------- closing and summaries (app.session_summaries) ----------
+    # ---------- session states and notes (app.session_states) ----------
 
     _ACTIVITY_SQL = """
         SELECT

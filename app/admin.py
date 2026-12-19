@@ -37,8 +37,8 @@ from app.search import (
     SearchConfig,
     SearchService,
 )
-from app.session_states import SessionStates
-from app.session_summaries import SessionSummaries, SummaryError
+from app.session_states import DAY_SECONDS as STATE_DAY_SECONDS
+from app.session_states import DONE, EXPIRED, PAUSED, SessionStates, StateError
 from app.session_titles import (
     AI_RENAME_DEFAULT_MAX_WORDS,
     AI_RENAME_MAX_MAX_WORDS,
@@ -200,14 +200,8 @@ class AdminHandlers:
             api_suggest=self._api_title,
             fallback_model=lambda: self.store.get_strand_settings()["model"],
         )
-        # Session states (Active, Paused, Done, Expired) and their settings.
+        # Session states (Active, Paused, Done, Expired), their notes for models; app.main drives the queue.
         self.states = SessionStates(
-            store,
-            codex_client,
-            fallback_model=lambda: self.store.get_strand_settings()["model"],
-        )
-        # Closing old sessions and writing their summaries; app.main drives the queue.
-        self.summaries = SessionSummaries(
             store,
             codex_client,
             fallback_model=lambda: self.store.get_strand_settings()["model"],
@@ -1113,10 +1107,10 @@ class AdminHandlers:
             return error
         sessions = self.store.list_sessions()
         chapter_states = self.store.chapter_states()
-        closing = self.summaries.states()
+        states = self.states.states()
         for item in sessions:
             item["chapters"] = chapter_states.get(item["session_id"])
-            item["closing"] = _closing_list_payload(closing.get(item["session_id"]))
+            item["state"] = _state_list_payload(states.get(item["session_id"]))
         return JSONResponse(
             {
                 "ok": True,
@@ -1262,7 +1256,7 @@ class AdminHandlers:
                 },
                 "file_labels": self.store.list_file_labels(session.group_id),
                 "exchanges": exchange_payloads,
-                "closing": _with_summary_tokens(self.summaries.state_for(session.session_id)),
+                "state": self._state_detail(session.session_id),
             },
             headers=self._no_store_headers(),
         )
@@ -1317,31 +1311,72 @@ class AdminHandlers:
             headers=self._no_store_headers(),
         )
 
-    async def api_reopen_session(self, request: Request) -> Response:
-        """Reopen a closed session for the same stretch that closed it."""
+    def _state_detail(self, session_id: str) -> dict[str, Any] | None:
+        return _state_detail_payload(self.states.state_for(session_id), self.states.settings())
+
+    def _state_error(self, exc: StateError) -> Response:
+        status_code = {"session_unknown": 404, "codex_unavailable": 503, "settings_invalid": 400, "note_invalid": 400}.get(exc.code, 409)
+        return self._json_error(str(exc), status_code=status_code)
+
+    async def api_set_session_state(self, request: Request) -> Response:
+        """The owner's choice for a session: active (Keep active), paused or done."""
         _, error = self._require_admin_mutation(request)
         if error:
             return error
-        try:
-            state = await asyncio.to_thread(self.summaries.reopen, request.path_params["session_id"])
-        except SummaryError as exc:
-            return self._json_error(str(exc), status_code=404 if exc.code == "session_unknown" else 409)
-        return JSONResponse({"ok": True, "closing": _with_summary_tokens(state)}, headers=self._no_store_headers())
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        session_id = request.path_params["session_id"]
+        choice = payload.get("state") if isinstance(payload, dict) else None
+        if choice not in ("active", PAUSED, DONE):
+            return self._json_error("state must be active, paused or done.", status_code=400)
 
-    async def api_regenerate_summary(self, request: Request) -> Response:
-        """Write a closed session's summary again now, with the current prompt."""
+        def apply() -> dict[str, Any] | None:
+            if self.store.get_session(session_id) is None:
+                return None
+            if choice == "active":
+                # Keep active: no decision, and another full stretch counted from now.
+                days = self.states.settings()["expire_after_days"]
+                self.store.set_session_state(session_id, None)
+                self.store.set_session_reopened_until(session_id, int(time.time()) + days * STATE_DAY_SECONDS)
+            else:
+                self.store.set_session_state(session_id, choice)
+            return self._state_detail(session_id)
+
+        state = await asyncio.to_thread(apply)
+        if state is None:
+            return self._json_error(f"Unknown session_id: {session_id}", status_code=404)
+        return JSONResponse({"ok": True, "state": state}, headers=self._no_store_headers())
+
+    async def api_edit_note(self, request: Request) -> Response:
+        """The owner's own wording for a session's note."""
         _, error = self._require_admin_mutation(request)
         if error:
             return error
+        payload, parse_error = await _json_body(request)
+        if parse_error:
+            return parse_error
+        session_id = request.path_params["session_id"]
         try:
-            state = self.summaries.regenerate(request.path_params["session_id"])
-        except SummaryError as exc:
-            status_code = {"session_unknown": 404, "codex_unavailable": 503}.get(exc.code, 409)
-            return self._json_error(str(exc), status_code=status_code)
-        return JSONResponse({"ok": True, "closing": _with_summary_tokens(state)}, headers=self._no_store_headers())
+            await asyncio.to_thread(self.states.edit, session_id, (payload or {}).get("content") if isinstance(payload, dict) else None)
+        except StateError as exc:
+            return self._state_error(exc)
+        return JSONResponse({"ok": True, "state": await asyncio.to_thread(self._state_detail, session_id)}, headers=self._no_store_headers())
 
-    async def api_update_summary_settings(self, request: Request) -> Response:
-        """Settings › Summaries: closing, its scope, the summary card and the prompt."""
+    async def api_rewrite_note(self, request: Request) -> Response:
+        """Write a session's note again now, with the prompt for its state."""
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        session_id = request.path_params["session_id"]
+        try:
+            self.states.rewrite(session_id)
+        except StateError as exc:
+            return self._state_error(exc)
+        return JSONResponse({"ok": True, "state": await asyncio.to_thread(self._state_detail, session_id)}, headers=self._no_store_headers())
+
+    async def api_update_session_states_settings(self, request: Request) -> Response:
+        """Settings › Session states."""
         _, error = self._require_admin_mutation(request)
         if error:
             return error
@@ -1349,11 +1384,35 @@ class AdminHandlers:
         if parse_error:
             return parse_error
         try:
-            await asyncio.to_thread(self.summaries.save_settings, payload)
-        except SummaryError as exc:
-            return self._json_error(str(exc), status_code=400)
+            await asyncio.to_thread(self.states.save_settings, payload)
+        except StateError as exc:
+            return self._state_error(exc)
         return JSONResponse({"ok": True, "settings": await asyncio.to_thread(self._settings_payload)},
                             headers=self._no_store_headers())
+
+    async def api_fill_notes(self, request: Request) -> Response:
+        """Fill notes: what it would write, and how a run is going."""
+        _, error = self._require_admin(request)
+        if error:
+            return error
+        estimate = await asyncio.to_thread(self.states.fill_estimate)
+        return JSONResponse({"ok": True, "estimate": estimate, "fill": self.states.payload()["fill"]}, headers=self._no_store_headers())
+
+    async def api_fill_notes_start(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        try:
+            fill = self.states.start_fill()
+        except StateError as exc:
+            return self._state_error(exc)
+        return JSONResponse({"ok": True, "fill": fill}, headers=self._no_store_headers())
+
+    async def api_fill_notes_pause(self, request: Request) -> Response:
+        _, error = self._require_admin_mutation(request)
+        if error:
+            return error
+        return JSONResponse({"ok": True, "fill": self.states.pause_fill()}, headers=self._no_store_headers())
 
     def _api_title(self, first_user_message: str, max_words: int) -> str:
         api_key = self._read_ai_api_key()
@@ -2201,7 +2260,6 @@ class AdminHandlers:
                 "rename_max_words_range": [AI_RENAME_MIN_MAX_WORDS, AI_RENAME_MAX_MAX_WORDS],
             },
             "titles": self.titles.payload(),
-            "summaries": self.summaries.payload(),
             "session_states": self.states.payload(),
             "api": {
                 "openai": {"configured": bool(openai_key), "preview": _secret_preview(openai_key) if openai_key else ""},
@@ -2387,25 +2445,39 @@ def _session_payload(session: SessionRecord) -> dict[str, Any]:
     }
 
 
-def _with_summary_tokens(state: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The summary's size, counted like the session's own token meter."""
-    summary = (state or {}).get("summary")
-    if summary is not None:
-        summary["content_tokens"] = _estimate_token_count(summary.get("content") or "")
-    return state
-
-
-def _closing_list_payload(state: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The session list needs only whether a session is closed and how far its summary got."""
+def _state_list_payload(state: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The session list needs the state, its times, and how far the note got."""
     if state is None:
         return None
-    summary = state.get("summary")
+    note = state.get("note")
     return {
-        "closed": state["closed"],
-        "closed_at": state["closed_at"],
-        "reopened_until": state["reopened_until"],
-        "summary_status": summary["status"] if summary else None,
-        "summary_outdated": bool(summary and summary["outdated"]),
+        "state": state["state"],
+        "since": state["since"],
+        "changes_at": state["changes_at"],
+        "read_only": state["read_only"],
+        "note_status": note["status"] if note else None,
+    }
+
+
+def _state_detail_payload(state: dict[str, Any] | None, settings: dict[str, Any]) -> dict[str, Any] | None:
+    """The session view: the state, its note, and until when models see it in get_bridge_state."""
+    if state is None:
+        return None
+    note = state.get("note")
+    if note is not None:
+        note = {**note, "content_tokens": _estimate_token_count(note.get("content") or "")}
+    name = state["state"]
+    window = {PAUSED: settings["map_paused_window"], DONE: settings["map_done_window"], EXPIRED: settings["map_expired_window"]}.get(name)
+    models_see_until = None
+    if name in (DONE, EXPIRED) or (name == PAUSED and window is not None):
+        models_see_until = (state["since"] or 0) + window * STATE_DAY_SECONDS
+    return {
+        **_state_list_payload(state),
+        "note": note,
+        "models_see_until": models_see_until,
+        "expire_after_days": settings["expire_after_days"],
+        "paused_ask_again_days": settings["paused_ask_again_days"],
+        "enabled": settings["enabled"],
     }
 
 

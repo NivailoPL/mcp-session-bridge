@@ -9,7 +9,7 @@ absence of a decision and a settings change needs no migration.
 
 Done and Expired are read-only for models. Paused stays writable, and a new
 exchange after the decision makes the session Active again. Manually pinned
-sessions never expire. This replaces the closing rule in app.session_summaries.
+sessions never expire. This replaced the Summaries prototype (closing plus long summaries).
 """
 
 from __future__ import annotations
@@ -39,6 +39,24 @@ LEGACY_SETTINGS_KEY = "summaries.settings"
 # When Session states was first saved. Notes for states that began earlier wait for Fill notes,
 # so switching the feature on never back-fills old sessions on its own.
 NOTES_FROM_KEY = "session_states.notes_from"
+
+NOTES_SCHEMA_SQL = """
+-- One note for models per session (formerly the Summaries prototype's table).
+-- Additive and ignored by older Bridges, so it needs no schema bump.
+CREATE TABLE IF NOT EXISTS session_summaries (
+    session_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    upto_exchange_id INTEGER,
+    exchange_count INTEGER NOT NULL DEFAULT 0,
+    model TEXT,
+    prompt_hash TEXT,
+    error TEXT,
+    estimated_tokens INTEGER NOT NULL DEFAULT 0,
+    written_at INTEGER,
+    updated_at INTEGER NOT NULL
+);
+"""
 
 ACTIVE = "active"
 EXPIRING = "expiring"
@@ -374,7 +392,7 @@ class SessionStates:
         return read_settings(self.store.get_app_setting(SETTINGS_KEY), self.store.get_app_setting(LEGACY_SETTINGS_KEY))
 
     def saved(self) -> bool:
-        """Whether the owner saved Session states yet; until then the Summaries prototype keeps running."""
+        """Whether the owner saved Session states yet; the automatic note queue waits for it."""
         return self.store.get_app_setting(SETTINGS_KEY) is not None
 
     def save_settings(self, payload: Any) -> dict[str, Any]:
@@ -389,7 +407,7 @@ class SessionStates:
         return settings
 
     def resolved_model(self) -> str:
-        # Imported here: session_titles imports the store, which imports app.session_summaries.
+        # Imported here: session_titles imports the store, which imports this module.
         from app.session_titles import newest_luna
 
         chosen = self.settings()["note_model"]
@@ -457,8 +475,8 @@ class SessionStates:
     # ----- what models see -----
 
     def active(self) -> bool:
-        """Session states replace the Summaries closing rule once saved and switched on."""
-        return self.saved() and self.settings()["enabled"]
+        """Whether states apply: switched on (saved, or carried over from Summaries)."""
+        return bool(self.settings()["enabled"])
 
     def exchange_saved(self, session_id: str) -> None:
         """A new exchange outranks a Paused decision; clear it so the session is plainly Active."""
@@ -475,7 +493,7 @@ class SessionStates:
 
     def overview(self, session_id: str) -> dict[str, Any]:
         """The state and note for get_session_overview."""
-        state = self.state_for(session_id)
+        state = self.state_for(session_id) if self.active() else None
         if state is None:
             return {}
         result: dict[str, Any] = {"state": STATE_LABELS[state["state"]]}
