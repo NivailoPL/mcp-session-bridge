@@ -202,6 +202,65 @@ class TopicAdminHandlers:
             })
         return {"version": version, "pool_key": POOL_KEY, "chapters": rows}
 
+    # ---------- one session's topics (the session header) ----------
+
+    async def api_session_topics(self, request: Request) -> Response:
+        _, error = self.admin._require_admin(request)
+        if error:
+            return error
+        session_id = str(request.path_params.get("session_id", ""))
+        body = await asyncio.to_thread(self._session_topics, session_id)
+        if body is None:
+            return self._error("Unknown session.", 404, "session_unknown")
+        return self._ok(body)
+
+    def _session_topics(self, session_id: str) -> dict[str, Any] | None:
+        """Topics belong to chapters, so a session gets a summary: every topic its chapters are in,
+        with turns, and one main topic for the header."""
+        data = self.store.session_topic_turns(session_id)
+        if data is None:
+            return None
+        empty = {"main_key": None, "topics": [], "unsorted_chapters": 0, "unsorted_turns": 0}
+        if not self.store.topics_enabled():
+            return {"state": "off", **empty}
+        chapters = data["chapters"]
+        if not chapters:
+            return {"state": "no_chapters", **empty}
+        version = self.store.active_topic_version()
+        current = self.store.topic_current_assignments(version["version_id"]) if version else {}
+        include_sensitive = self.store.get_topic_settings()["include_sensitive"]
+        if data["sensitive"] and not include_sensitive and not any(c["strand_id"] in current for c in chapters):
+            return {"state": "excluded", **empty}
+        names = {topic["key"]: topic for topic in (version or {}).get("topics", [])}
+        by_key: dict[str, dict[str, Any]] = {}
+        unsorted_ids: set[int] = set()
+        unsorted_chapters = 0
+        for order, chapter in enumerate(chapters):
+            key = (current.get(chapter["strand_id"]) or {}).get("topic_key")
+            if key is None or key == POOL_KEY or key not in names:
+                unsorted_chapters += 1
+                unsorted_ids |= chapter["exchange_ids"]
+                continue
+            topic = by_key.setdefault(key, {
+                "key": key, "name": names[key]["name"], "color": names[key]["color"],
+                "chapters": 0, "exchange_ids": set(), "first": order, "last": order,
+            })
+            topic["chapters"] += 1
+            topic["exchange_ids"] |= chapter["exchange_ids"]
+            topic["last"] = order
+        topics = [
+            {**{k: v for k, v in topic.items() if k != "exchange_ids"}, "turns": len(topic["exchange_ids"]) * 2}
+            for topic in by_key.values()
+        ]
+        topics.sort(key=lambda t: (-t["turns"], t["first"]))
+        return {
+            "state": "ok" if topics else "unsorted",
+            "main_key": main_topic_key(topics),
+            "topics": topics,
+            "unsorted_chapters": unsorted_chapters,
+            "unsorted_turns": len(unsorted_ids) * 2,
+        }
+
     # ---------- runs ----------
 
     async def api_estimate(self, request: Request) -> Response:
@@ -454,6 +513,20 @@ def run_export(store: Any, run_id: int) -> dict[str, Any] | None:
         "items": store.topic_run_items(run_id),
         "journal": [entry for entry in store.list_topic_journal(limit=1000) if entry["run_id"] == run_id],
     }
+
+
+def main_topic_key(topics: list[dict[str, Any]]) -> str | None:
+    """The one topic the session header names; the others sit behind "+N".
+
+    Each topic has: key, turns (its chapters' turns, a shared turn counted once),
+    chapters (how many), first and last (position of its first and latest chapter,
+    0 = the session's oldest chapter). The list is sorted by turns, most first.
+    """
+    if not topics:
+        return None
+    # Most turns wins: the header names what the session was mostly about, and a short detour
+    # at the end does not rename it. Ties go to the topic that came first.
+    return topics[0]["key"]
 
 
 def _int_param(request: Request, name: str) -> tuple[int, Response | None]:

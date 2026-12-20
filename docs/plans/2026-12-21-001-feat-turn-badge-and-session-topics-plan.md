@@ -1,0 +1,65 @@
+# Turn badge and session topics in the session header
+
+Date: 2026-12-21 · Branch: `release/2026.12.1-beta`
+Mockup: canvas "Licznik tur i Tematy w widoku sesji" (variants D and T1).
+
+## Goal
+
+Two small additions to the session header in the admin viewer:
+
+- **D, turn badge**: a bold, framed `84 turns` right after the session title.
+  Same number as the session list (`exchange_count × 2`; excluded exchanges
+  are not counted).
+- **T1, topic breadcrumb**: the group label line becomes
+  `GROUP › ● MAIN TOPIC +N`. The group stays; the topic is added after it.
+  `+N` opens a small list of every topic in this session with its chapters
+  and turns.
+
+The session list is out of scope; its "N turns" stays as it is.
+
+## Why the topic needs a summary
+
+Topics belong to chapters, not sessions. One session can have zero, one or
+several topics, plus chapters still in Unsorted. The header shows one main
+topic and says how many more there are, so it never pretends the session
+has a single topic.
+
+## Backend
+
+- `TopicStore.session_topic_turns(session_id)`: accepted chapters of one
+  session with the ids of their non-deleted exchanges, and whether the
+  session's group is sensitive.
+- `GET /admin/api/topics/sessions/{session_id}` returns
+  `{state, main_key, topics: [{key, name, color, chapters, turns}], unsorted_chapters}`.
+  A turn shared by two chapters of the same topic counts once.
+- `state` values and what the header shows:
+
+| state | header |
+|---|---|
+| `off` (Topics switched off) | group only, as today |
+| `excluded` (sensitive group, sensitive chapters not sent) | group only |
+| `no_chapters` | `GROUP › No chapters yet` (muted) |
+| `unsorted` (chapters exist, none in a real topic) | `GROUP › Unsorted · N chapters` |
+| `ok` | `GROUP › ● Topic +N` |
+| request failed | `GROUP › Topics didn't load` (the rest of the header still works) |
+
+- Main topic rule: `main_topic_key()` in `app/admin_topics.py`.
+
+## Frontend (`web/admin-viewer.html`)
+
+- `#sessionTurnBadge` inside `.session-title-line`, hidden when there is no
+  session or the thread is guarded.
+- `#sessionTopicCrumb` after `#sessionGroupLabel`: separator, dot, name,
+  `+N` button with a popover (Esc and click outside close it).
+- Loaded per selected session; a stale answer for a session that is no
+  longer selected is dropped. Hidden while the thread is guarded.
+
+## Tests
+
+- API: states `no_chapters`, `unsorted`, `ok` with counts and main topic,
+  `off`, unknown session 404, login required.
+
+## Rollout
+
+Commit on `release/2026.12.1-beta`, then deploy on the user's word
+(DB backup first).

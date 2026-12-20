@@ -783,7 +783,59 @@
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .session-group-label:empty { display: none; }
-    .session-title-line { display: flex; align-items: center; min-width: 0; }
+    /* topic breadcrumb: GROUP › ● MAIN TOPIC +N. Topics belong to chapters, so "+N" opens the rest */
+    .session-crumb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+    .session-crumb-line .session-group-label { flex: 0 1 auto; max-width: 100%; }
+    .session-crumb-line:has(.session-group-label:empty):has(.session-topic-crumb[hidden]) { display: none; }
+    .session-topic-crumb { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+    .session-topic-crumb[hidden] { display: none; }
+    .session-group-label:empty + .session-topic-crumb .crumb-sep { display: none; }
+    .crumb-sep { color: var(--faint-ink); font-size: var(--t-meta); line-height: 1.2; }
+    .session-topic-name {
+      display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+      color: var(--t, var(--muted));
+      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: var(--t-meta); font-weight: 500; line-height: 1.2; letter-spacing: .18em; text-transform: uppercase;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .session-topic-name .topic-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--t); }
+    .session-topic-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .session-topic-crumb.is-quiet .session-topic-name { color: var(--faint-ink); }
+    .session-topic-crumb.is-error .session-topic-name { color: var(--warn); }
+    .session-topic-wrap { position: relative; flex: 0 0 auto; }
+    .session-topic-more {
+      min-height: 20px; padding: 0 8px; gap: 0;
+      border: 1px solid rgba(165, 168, 246, .5); border-radius: var(--r-pill);
+      background: var(--accent-soft); color: #c7c9fb;
+      font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-meta); font-weight: 500;
+    }
+    .session-topic-more:hover { background: rgba(99, 102, 241, .26); }
+    .session-topic-more[hidden], .session-topic-list[hidden] { display: none; }
+    .session-topic-list {
+      position: absolute; top: calc(100% + 8px); left: 0; z-index: 30;
+      display: grid; gap: 9px; width: 320px; padding: 12px 14px;
+      border: 1px solid var(--stroke-strong); border-radius: var(--r-card); background: #14171f; box-shadow: var(--shadow-pop);
+      font-variant-numeric: tabular-nums;
+    }
+    .session-topic-list-head {
+      color: var(--muted);
+      font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-label); letter-spacing: .16em; text-transform: uppercase;
+    }
+    .session-topic-row { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: var(--t-ctrl); }
+    .session-topic-row .topic-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t); }
+    .session-topic-row-name { min-width: 0; overflow: hidden; color: var(--text-2); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .session-topic-row-name small { color: var(--faint-ink); font-size: var(--t-meta); font-weight: 500; }
+    .session-topic-row-turns { color: var(--muted); font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-meta); }
+    .session-title-line { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    /* turn badge: how long this conversation is, read together with its title */
+    .session-turn-badge {
+      display: inline-flex; align-items: baseline; gap: 6px; flex: 0 0 auto;
+      padding: 3px 10px; border: 1.5px solid var(--accent-ink); border-radius: var(--r-ctrl);
+      color: #fff; font-size: var(--t-title); font-weight: 800; line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+    .session-turn-badge[hidden] { display: none; }
+    .session-turn-badge-unit { color: var(--accent-ink); font-size: var(--t-meta); font-weight: 600; }
     .session-title-icon { display: none; width: 46px; height: 46px; color: var(--g, var(--accent-ink)); flex: 0 0 auto; }
     .session-title-icon.show { display: inline-flex; }
     .session-title-icon svg, .session-compact-icon svg { width: 100%; height: 100%; }
@@ -2498,9 +2550,20 @@
         <div class="session-hero">
           <span id="sessionTitleIcon" class="session-title-icon" aria-hidden="true"></span>
           <div class="topbar-title">
-            <span id="sessionGroupLabel" class="session-group-label"></span>
+            <div class="session-crumb-line">
+              <span id="sessionGroupLabel" class="session-group-label"></span>
+              <span id="sessionTopicCrumb" class="session-topic-crumb" hidden>
+                <span class="crumb-sep" aria-hidden="true">›</span>
+                <span id="sessionTopicName" class="session-topic-name"></span>
+                <span class="session-topic-wrap">
+                  <button id="sessionTopicMore" type="button" class="session-topic-more" aria-haspopup="dialog" aria-expanded="false" aria-controls="sessionTopicList" hidden></button>
+                  <span id="sessionTopicList" class="session-topic-list" role="dialog" aria-label="Topics in this session" hidden></span>
+                </span>
+              </span>
+            </div>
             <div class="session-title-line">
               <h2 id="sessionTitle">Select a session</h2>
+              <span id="sessionTurnBadge" class="session-turn-badge" hidden></span>
             </div>
             <div class="session-state-line">
               <span id="sessionClosedChip" class="session-closed-chip" hidden></span>
@@ -3871,6 +3934,7 @@
         pdfPageNumber: 1,
         pdfScale: 1,
         sessionLoadGeneration: 0,
+        sessionTopics: null,
         aiSettings: { configured: false, api_key_preview: "", model: "gpt-5.4-nano", title_max_chars: 72 },
         settings: null,
         operationalStatus: null,
@@ -4191,6 +4255,11 @@
         sessionIdLine: document.getElementById("sessionIdLine"),
         sessionMeta: document.getElementById("sessionMeta"),
         sessionTitle: document.getElementById("sessionTitle"),
+        sessionTurnBadge: document.getElementById("sessionTurnBadge"),
+        sessionTopicCrumb: document.getElementById("sessionTopicCrumb"),
+        sessionTopicName: document.getElementById("sessionTopicName"),
+        sessionTopicMore: document.getElementById("sessionTopicMore"),
+        sessionTopicList: document.getElementById("sessionTopicList"),
         sessionTitleIcon: document.getElementById("sessionTitleIcon"),
         status: document.getElementById("status"),
         timezoneSelect: document.getElementById("timezoneSelect"),
@@ -7760,6 +7829,7 @@
           renderExchanges();
           if (quiet) scrollContainer.scrollTop = scrollTop;
           loadAnchors(sessionId);
+          loadSessionTopics(sessionId);
         } finally {
           if (!quiet && loadGeneration === state.sessionLoadGeneration) setBusy(false);
         }
@@ -10649,6 +10719,8 @@
         if (!state.selectedSession) {
           dom.sessionTitle.textContent = "Select a session";
           renderSessionTitleIcon(null);
+          renderSessionTurnBadge(null);
+          renderTopicCrumb();
           dom.sessionIdLine.hidden = true;
           dom.sessionId.textContent = "";
           dom.sessionMeta.textContent = "Conversation history correction panel.";
@@ -10661,6 +10733,8 @@
         const group = state.groups.find((item) => item.group_id === state.selectedSession.group_id);
         dom.sessionTitle.textContent = state.selectedSession.title || state.selectedSession.session_id;
         renderSessionTitleIcon(group);
+        renderSessionTurnBadge(selectedThreadIsGuarded() ? null : state.selectedSession);
+        renderTopicCrumb();
         dom.sessionId.textContent = state.selectedSession.session_id;
         dom.sessionIdLine.hidden = false;
         dom.sessionMeta.textContent = "";
@@ -11053,6 +11127,22 @@
         });
         document.addEventListener("keydown", (event) => {
           if (event.key === "Escape" && !summaryDom.stateMenu.hidden) closeStateMenu();
+        });
+        dom.sessionTopicMore.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const open = dom.sessionTopicList.hidden;
+          if (open) renderTopicList();
+          dom.sessionTopicList.hidden = !open;
+          dom.sessionTopicMore.setAttribute("aria-expanded", String(open));
+        });
+        document.addEventListener("click", (event) => {
+          if (!dom.sessionTopicList.hidden && !dom.sessionTopicList.contains(event.target)) closeTopicList();
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !dom.sessionTopicList.hidden) {
+            closeTopicList();
+            dom.sessionTopicMore.focus();
+          }
         });
         summaryDom.copy.addEventListener("click", async () => {
           const text = state.selectedState?.note?.content;
@@ -11716,6 +11806,118 @@
         link.remove();
         window.setTimeout(() => { URL.revokeObjectURL(url); }, 0);
         setStatus("Conversation exported as HTML.", "ok");
+      }
+
+      // the same number as the session list: excluded exchanges are not counted
+      function renderSessionTurnBadge(session) {
+        const turns = session ? state.exchanges.filter((exchange) => !exchange.is_deleted).length * 2 : 0;
+        dom.sessionTurnBadge.hidden = !session || turns === 0;
+        if (dom.sessionTurnBadge.hidden) {
+          dom.sessionTurnBadge.replaceChildren();
+          return;
+        }
+        dom.sessionTurnBadge.replaceChildren(
+          document.createTextNode(String(turns)),
+          spanCls("session-turn-badge-unit", turns === 1 ? "turn" : "turns"),
+        );
+      }
+
+      // ---------- topic breadcrumb ----------
+      // state.sessionTopics: { sessionId, status: "loading" | "ready" | "error", data }
+
+      async function loadSessionTopics(sessionId) {
+        const previous = state.sessionTopics;
+        // a quiet refresh of the same session keeps what is shown until the answer comes
+        if (previous?.sessionId !== sessionId) state.sessionTopics = { sessionId, status: "loading", data: null };
+        renderTopicCrumb();
+        if (demo.enabled) {
+          state.sessionTopics = { sessionId, status: "ready", data: { state: "off", topics: [] } };
+          renderTopicCrumb();
+          return;
+        }
+        let next;
+        try {
+          const data = await api(`/admin/api/topics/sessions/${encodeURIComponent(sessionId)}`);
+          next = { sessionId, status: "ready", data };
+        } catch {
+          next = { sessionId, status: "error", data: null };
+        }
+        if (state.selectedSessionId !== sessionId) return;
+        state.sessionTopics = next;
+        renderTopicCrumb();
+      }
+
+      function closeTopicList() {
+        dom.sessionTopicList.hidden = true;
+        dom.sessionTopicMore.setAttribute("aria-expanded", "false");
+      }
+
+      function topicRow(color, name, detail, turns) {
+        const row = div("session-topic-row");
+        const dot = spanCls("topic-dot", "");
+        row.style.setProperty("--t", color);
+        const label = spanCls("session-topic-row-name", name);
+        label.append(document.createTextNode(" "), Object.assign(document.createElement("small"), { textContent: `· ${detail}` }));
+        row.append(dot, label, spanCls("session-topic-row-turns", `${turns} turns`));
+        return row;
+      }
+
+      function chapterWord(count) {
+        return `${count} ${count === 1 ? "chapter" : "chapters"}`;
+      }
+
+      function renderTopicCrumb() {
+        const crumb = dom.sessionTopicCrumb;
+        const entry = state.sessionTopics;
+        const session = state.selectedSession;
+        closeTopicList();
+        crumb.classList.remove("is-quiet", "is-error");
+        dom.sessionTopicMore.hidden = true;
+        dom.sessionTopicName.replaceChildren();
+        dom.sessionTopicName.style.removeProperty("--t");
+        dom.sessionTopicName.removeAttribute("title");
+        const data = entry?.data;
+        const hide = !session || selectedThreadIsGuarded() || entry?.sessionId !== session.session_id
+          || entry.status === "loading" || (entry.status === "ready" && (data.state === "off" || data.state === "excluded"));
+        crumb.hidden = hide;
+        if (hide) return;
+        if (entry.status === "error") {
+          crumb.classList.add("is-error");
+          dom.sessionTopicName.textContent = "Topics didn't load";
+          return;
+        }
+        if (data.state === "no_chapters") {
+          crumb.classList.add("is-quiet");
+          dom.sessionTopicName.textContent = "No chapters yet";
+          return;
+        }
+        if (data.state === "unsorted") {
+          crumb.classList.add("is-quiet");
+          dom.sessionTopicName.textContent = `Unsorted · ${chapterWord(data.unsorted_chapters)}`;
+          return;
+        }
+        const main = data.topics.find((topic) => topic.key === data.main_key) || data.topics[0];
+        dom.sessionTopicName.style.setProperty("--t", main.color);
+        dom.sessionTopicName.append(spanCls("topic-dot", ""), spanCls("session-topic-name-text", main.name));
+        dom.sessionTopicName.title = main.name;
+        // "+N" counts the rows hidden behind it: the other topics, and Unsorted when some chapters wait there
+        const hidden = data.topics.length - 1 + (data.unsorted_chapters > 0 ? 1 : 0);
+        if (hidden > 0) {
+          dom.sessionTopicMore.hidden = false;
+          dom.sessionTopicMore.textContent = `+${hidden}`;
+          dom.sessionTopicMore.setAttribute("aria-label", `${hidden} more in this session`);
+        }
+      }
+
+      function renderTopicList() {
+        const data = state.sessionTopics?.data;
+        if (!data) return;
+        const list = dom.sessionTopicList;
+        list.replaceChildren(spanCls("session-topic-list-head", "Topics in this session"));
+        for (const topic of data.topics) list.append(topicRow(topic.color, topic.name, chapterWord(topic.chapters), topic.turns));
+        if (data.unsorted_chapters > 0) {
+          list.append(topicRow("rgba(255, 255, 255, .3)", "Unsorted", chapterWord(data.unsorted_chapters), data.unsorted_turns));
+        }
       }
 
       function renderSessionTitleIcon(group) {

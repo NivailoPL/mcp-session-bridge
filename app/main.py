@@ -907,6 +907,11 @@ async def admin_api_topics_start_over(request: Request) -> Response:
     return await topics_admin.api_start_over(request)
 
 
+@mcp.custom_route("/admin/api/topics/sessions/{session_id}", methods=["GET"])
+async def admin_api_topics_session(request: Request) -> Response:
+    return await topics_admin.api_session_topics(request)
+
+
 @mcp.custom_route("/admin/api/topics/assignments", methods=["GET"])
 async def admin_api_topics_assignments(request: Request) -> Response:
     return await topics_admin.api_assignments(request)

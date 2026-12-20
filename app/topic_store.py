@@ -314,6 +314,42 @@ class TopicStoreMixin:
                 out.setdefault(row["strand_id"], {})[row["exchange_id"]] = int(row["chars"] or 0)
         return out
 
+    def session_topic_turns(self, session_id: str) -> dict[str, Any] | None:
+        """Accepted chapters of one session with their non-deleted exchange ids, oldest first,
+        and whether its group is sensitive. None when the session does not exist."""
+        with self._lock, self._connect() as conn:
+            session = conn.execute(
+                """
+                SELECT COALESCE(g.is_sensitive, 0) AS sensitive
+                FROM sessions se
+                LEFT JOIN session_groups g ON g.group_id = se.group_id AND g.deleted_at IS NULL
+                WHERE se.session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+            if session is None:
+                return None
+            rows = conn.execute(
+                """
+                SELECT s.strand_id, s.title, e.exchange_id
+                FROM strands s
+                JOIN strand_ranges r ON r.strand_id = s.strand_id AND r.status = 'accepted'
+                LEFT JOIN exchanges e ON e.session_id = s.session_id AND e.deleted_at IS NULL
+                    AND e.exchange_id BETWEEN r.start_exchange_id AND r.end_exchange_id
+                WHERE s.session_id = ? AND s.status = 'accepted'
+                ORDER BY s.strand_id, e.exchange_id
+                """,
+                (session_id,),
+            ).fetchall()
+        chapters: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            chapter = chapters.setdefault(
+                row["strand_id"], {"strand_id": row["strand_id"], "title": row["title"], "exchange_ids": set()}
+            )
+            if row["exchange_id"] is not None:
+                chapter["exchange_ids"].add(row["exchange_id"])
+        return {"sensitive": bool(session["sensitive"]), "chapters": list(chapters.values())}
+
     def topic_current_assignments(self, version_id: int) -> dict[int, dict[str, Any]]:
         """Latest finished answer per chapter on one map version."""
         with self._lock, self._connect() as conn:
