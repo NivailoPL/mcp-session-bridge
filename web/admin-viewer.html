@@ -547,13 +547,15 @@
     .stage {
       position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;
       overflow: hidden;
-      border: 1px solid var(--stage-stroke); border-radius: 18px;
-      background: var(--stage);
-      box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .04);
+      /* the closed-session frame's 8 px are always reserved, so switching sessions never moves the layout;
+         an open session keeps them transparent and draws its 1 px stroke inside */
+      border: 8px solid transparent; border-radius: 26px;
+      background: var(--stage); background-clip: padding-box;
+      box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), inset 0 0 0 1px var(--stage-stroke), inset 0 2px 0 -1px rgba(255, 255, 255, .04);
     }
 
     .stage.is-closed {
-      border: 8px solid #a9c4dc; border-radius: 22px;
+      border-color: #a9c4dc;
       box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), 0 0 0 1px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(11, 34, 51, .35);
     }
 
