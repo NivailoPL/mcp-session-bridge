@@ -1312,7 +1312,11 @@ class AdminHandlers:
         )
 
     def _state_detail(self, session_id: str) -> dict[str, Any] | None:
-        return _state_detail_payload(self.states.state_for(session_id), self.states.settings())
+        detail = _state_detail_payload(self.states.state_for(session_id), self.states.settings())
+        if detail is not None:
+            # the session view shows "Queued" while the note is due but not started yet
+            detail["note_waiting"] = detail["state"] in (PAUSED, DONE, EXPIRED) and self.states.note_waiting(session_id)
+        return detail
 
     def _state_error(self, exc: StateError) -> Response:
         status_code = {"session_unknown": 404, "codex_unavailable": 503, "settings_invalid": 400, "note_invalid": 400}.get(exc.code, 409)
@@ -1346,6 +1350,9 @@ class AdminHandlers:
         state = await asyncio.to_thread(apply)
         if state is None:
             return self._json_error(f"Unknown session_id: {session_id}", status_code=404)
+        if choice != "active":
+            # write the note now instead of at the next scheduler check
+            await self.states.tick()
         return JSONResponse({"ok": True, "state": state}, headers=self._no_store_headers())
 
     async def api_edit_note(self, request: Request) -> Response:

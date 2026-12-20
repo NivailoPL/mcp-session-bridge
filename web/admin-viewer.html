@@ -335,7 +335,7 @@
     .edit-actions button[hidden] { display: none; }
 
     .session-list {
-      display: grid; align-content: start; gap: 0;
+      display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0;
       padding: 0 0 12px;
       overflow: auto; min-height: 0; flex: 1;
     }
@@ -399,16 +399,22 @@
     }
     .session-strip-heading svg { width: 12px; height: 12px; }
     .strip-card { padding: 8px 14px 10px; }
+    .strip-open { display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; }
+    .strip-open:hover .session-title, .strip-open:focus-visible .session-title { color: #f0f1f6; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in oklab, var(--expiring) 60%, transparent); }
     .strip-card .session-meta-line { color: var(--muted); }
     .strip-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0 0 28px; }
-    .strip-choices button {
+    .session-state-choices { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+    .session-state-choices button { white-space: nowrap; }
+    .session-state-choices[hidden] { display: none; }
+    .session-state-choices button { min-height: 28px; padding: 0 10px; }
+    .strip-choices button, .session-state-choices button {
       min-height: var(--h-ctrl); padding: 0 6px; gap: 5px;
       border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--r-ctrl);
       background: rgba(255, 255, 255, .04); color: var(--text-2);
       font-size: var(--t-meta); font-weight: 700; white-space: nowrap;
     }
-    .strip-choices button:hover { background: rgba(255, 255, 255, .1); color: #f0f1f6; }
-    .strip-choices svg { width: 13px; height: 13px; flex: 0 0 auto; }
+    .strip-choices button:hover, .session-state-choices button:hover { background: rgba(255, 255, 255, .1); color: #f0f1f6; }
+    .strip-choices svg, .session-state-choices svg { width: 13px; height: 13px; flex: 0 0 auto; }
     .strip-undo {
       display: flex; align-items: center; gap: 10px;
       margin: 4px 10px 10px; padding: 6px 6px 6px 12px;
@@ -546,6 +552,11 @@
       box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .04);
     }
 
+    .stage.is-closed {
+      border: 8px solid #a9c4dc; border-radius: 22px;
+      box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), 0 0 0 1px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(11, 34, 51, .35);
+    }
+
     /* a covered row keeps its geometry: the title is redacted, nothing else moves */
     .session-title-redacted {
       width: var(--redacted-width, 62%);
@@ -592,12 +603,12 @@
     .session-closed-chip[data-state="expired"] { border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .05); color: var(--muted); }
     .session-closed-chip svg { width: 13px; height: 13px; }
     .session-closed-chip .chip-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ok); }
-    .session-state-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .session-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
     .session-state-line[hidden] { display: none; }
     .session-state-line .session-closed-chip { margin-right: 0; }
     .session-state-wrap { position: relative; flex: 0 0 auto; }
-    .session-state-button { min-height: 26px; padding: 0 8px 0 10px; gap: 4px; border: 1px solid var(--stroke); border-radius: var(--r-pill); background: transparent; color: var(--text-2); font-size: var(--t-label); font-weight: 700; }
-    .session-state-button:hover { background: var(--glass-3); }
+    .session-state-button { min-height: 26px; padding: 0 8px 0 10px; gap: 4px; border: 1px solid #a9c4dc; border-radius: var(--r-pill); background: #a9c4dc; color: #0b2233; font-size: var(--t-label); font-weight: 700; }
+    .session-state-button:hover { background: #a9c4dc; filter: brightness(1.1); }
     .session-state-button svg { width: 12px; height: 12px; }
     .session-state-button[hidden], .session-state-menu[hidden] { display: none; }
     .session-state-menu {
@@ -625,6 +636,8 @@
       background: rgba(169, 196, 220, .06); color: #a9c4dc;
     }
     .summary-dock[hidden] { display: none; }
+    .summary-dock:disabled { opacity: .3; cursor: default; }
+    .summary-dock:disabled:hover { background: rgba(169, 196, 220, .06); border-color: rgba(169, 196, 220, .35); }
     .summary-dock:hover { background: rgba(169, 196, 220, .12); border-color: rgba(169, 196, 220, .6); }
     .summary-dock[aria-pressed="true"] { background: #a9c4dc; border-color: #a9c4dc; color: #0b2233; }
     .summary-dock.is-paper[aria-pressed="true"] { background: #f3f1ea; border-color: #f3f1ea; color: #17181c; }
@@ -632,7 +645,7 @@
     .summary-dock-stripe { width: 1.4rem; height: 3px; border-radius: var(--r-pill); background: currentColor; opacity: .3; }
     .summary-dock.is-done .summary-dock-stripe { opacity: 1; }
     .summary-dock.is-outdated .summary-dock-stripe { opacity: 1; background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); }
-    .summary-dock.is-working .summary-dock-stripe { opacity: 1; animation: anchor-pulse 1.2s ease-in-out infinite; }
+    .summary-dock.is-working .summary-dock-stripe { width: 10px; height: 10px; border: 2px solid color-mix(in oklab, currentColor 30%, transparent); border-top-color: currentColor; background: none; opacity: 1; animation: work-spin .9s linear infinite; }
     .summary-dock.is-failed .summary-dock-stripe { opacity: 1; background: #fbbf24; }
     .summary-dock-tip {
       position: absolute; left: calc(100% + .75rem); top: 0; z-index: 6; width: max-content; max-width: 14rem; padding: .5rem .7rem;
@@ -645,7 +658,8 @@
     /* the rail stays above the dimmed conversation so the lit Summary card can close it; the rest waits */
     .thread-sensitive-content.has-summary .side-rail { z-index: 12; }
     .topbar:has(~ .thread-sensitive-content.has-summary), .stage:has(.thread-sensitive-content.has-summary) > .topbar { z-index: 13; }
-    .thread-sensitive-content.has-summary .side-rail > :not(.summary-dock) { opacity: .3; pointer-events: none; }
+    .thread-sensitive-content.has-summary .side-rail > :not(.summary-dock) { opacity: .12; pointer-events: none; }
+    .seg.is-muted { opacity: .35; pointer-events: none; }
     .summary-layer { position: absolute; inset: 0; z-index: 11; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 24px 22px; box-sizing: border-box; }
     .summary-layer > .summary-card { flex: 0 1 auto; }
     .summary-layer[hidden] { display: none; }
@@ -705,6 +719,16 @@
     .summary-body.markdown-body a { color: inherit; }
     .summary-body.markdown-body th, .summary-body.markdown-body td { border-color: var(--sc-rule); }
     .summary-note { margin: 0; color: var(--sc-sub); font-size: 13px; line-height: 1.5; }
+    .note-progress { display: grid; gap: 12px; }
+    .note-progress-row { display: flex; align-items: center; gap: 10px; color: var(--sc-text); font-size: 14px; font-weight: 600; }
+    .note-progress-row > span:nth-child(2) { flex: 1; }
+    .note-progress-time { color: var(--sc-sub); font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; font-weight: 400; }
+    .note-spinner { flex: 0 0 auto; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--sc-ghost); border-top-color: var(--sc-text); border-radius: 50%; animation: work-spin .9s linear infinite; }
+    .note-spinner.is-queued { border: 2px dotted var(--sc-sub); animation-duration: 2.4s; }
+    .note-skeleton { display: grid; gap: 8px; }
+    .note-skeleton span { display: block; height: 10px; border-radius: 4px; background: var(--sc-badge); animation: anchor-pulse 1.6s ease-in-out infinite; }
+    .note-skeleton span:last-child { width: 68%; }
+    .summary-foot[hidden] { display: none; }
     .summary-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 10px; border-top: 1px solid var(--sc-rule); font-size: 12px; }
     .summary-card .summary-link {
       min-height: 0; padding: 0; border: 0; background: none; color: var(--sc-text);
@@ -2467,7 +2491,7 @@
     </aside>
 
     <section class="main" aria-label="Session corrections">
-      <div class="stage">
+      <div id="stage" class="stage">
       <header class="topbar">
         <div class="session-hero">
           <span id="sessionTitleIcon" class="session-title-icon" aria-hidden="true"></span>
@@ -2479,6 +2503,7 @@
             <div class="session-state-line">
               <span id="sessionClosedChip" class="session-closed-chip" hidden></span>
               <span class="session-state-wrap"><button id="sessionStateButton" type="button" class="session-state-button" aria-haspopup="menu" aria-expanded="false" hidden>Change state<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button><span id="sessionStateMenu" class="session-state-menu" role="menu" hidden></span></span>
+              <span id="sessionStateChoices" class="session-state-choices" role="group" aria-label="Decide what happens to this session" hidden></span>
             </div>
             <div id="sessionIdLine" class="session-id-line" hidden>
               <button id="copySessionIdButton" type="button" class="session-id-unit" title="Copy session ID">
@@ -2592,7 +2617,7 @@
         <section id="summaryCard" class="summary-card" aria-labelledby="summaryHeading">
           <div class="summary-head">
             <svg class="summary-glyph" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h5" stroke-dasharray="2.2 1.6"></path><circle cx="13.4" cy="13.4" r="3.4" stroke-width="1.3"></circle><path d="M11.9 13.5l1 1 2-2.2" stroke-width="1.3"></path></svg>
-            <h3 id="summaryHeading">What models see</h3>
+            <h3 id="summaryHeading">Summary</h3>
             <span class="summary-spacer"></span>
             <span class="summary-synth" title="Synthesized: written by a model from the transcript"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Synthesized"><circle cx="5.1" cy="5.4" r="3.1"></circle><circle cx="8.9" cy="8.6" r="3.1"></circle></svg></span>
             <button id="summaryCopy" type="button" class="summary-icon-button" title="Copy note" aria-label="Copy note"><span class="summary-copy-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5H6a2 2 0 0 0-2 2v9"></path></svg></span><span class="summary-copied-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></span></button>
@@ -3865,6 +3890,8 @@
         stripLast: null,
         editingNote: false,
         summaryPollTimer: 0,
+        summaryClock: 0,
+        summaryLocks: {},
         editingExchangeId: null,
         busy: false,
         layout: localStorage.getItem("mcp-admin:layout") || "pairs",
@@ -3915,6 +3942,7 @@
         dockLabel: document.getElementById("summaryDockLabel"),
         stateButton: document.getElementById("sessionStateButton"),
         stateMenu: document.getElementById("sessionStateMenu"),
+        stateChoices: document.getElementById("sessionStateChoices"),
         layer: document.getElementById("summaryLayer"),
         card: document.getElementById("summaryCard"),
         meta: document.getElementById("summaryMeta"),
@@ -4166,6 +4194,7 @@
         timezoneSelect: document.getElementById("timezoneSelect"),
         threadSensitiveBody: document.getElementById("threadSensitiveBody"),
         threadSensitiveContent: document.getElementById("threadSensitiveContent"),
+        stage: document.getElementById("stage"),
         threadSensitiveOverlay: document.getElementById("threadSensitiveOverlay"),
         threadSensitiveTitle: document.getElementById("threadSensitiveTitle"),
         tokenMeter: document.getElementById("tokenMeter"),
@@ -7921,7 +7950,13 @@
         const title = sessionCompactTitle(session, group, null, guarded);
         const stamp = title.querySelector(".session-list-stamp");
         if (stamp) stamp.textContent = idle;
-        card.append(title, div("session-meta-line", `${group?.name || "Uncategorized"} · expires in ${daysUntil(session.state.changes_at)} d`));
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "strip-open";
+        open.title = guarded ? "Open session" : `Open ${session.title || "Untitled"}`;
+        open.append(title);
+        open.addEventListener("click", () => openSessionFromList(session.session_id, open));
+        card.append(open, div("session-meta-line", `${group?.name || "Uncategorized"} · expires in ${daysUntil(session.state.changes_at)} d`));
         const choices = div("strip-choices");
         const pick = (choice, label, icon) => {
           const node = button(label, () => decideFromStrip(session, choice), "");
@@ -7980,6 +8015,18 @@
         }
       }
 
+      function openSessionFromList(sessionId, origin) {
+        if (state.fileOperationPending) {
+          setStatus("Wait for the file operation to finish.", "warn");
+          return;
+        }
+        const continueSelection = async () => {
+          if (dom.fileWorkspaceDialog.open) dom.fileWorkspaceDialog.close();
+          await loadSession(sessionId);
+        };
+        runFileContinuation("session", continueSelection, origin);
+      }
+
       function sessionRow(session, dateBucket) {
         const item = document.createElement("article");
         item.className = "session-button";
@@ -7987,17 +8034,7 @@
         item.classList.toggle("is-active", isSelected);
         const group = sessionGroup(session);
         const cardIsGuarded = sessionRowIsCovered(session, group);
-        const selectSession = () => {
-          if (state.fileOperationPending) {
-            setStatus("Wait for the file operation to finish.", "warn");
-            return;
-          }
-          const continueSelection = async () => {
-            if (dom.fileWorkspaceDialog.open) dom.fileWorkspaceDialog.close();
-            await loadSession(session.session_id);
-          };
-          runFileContinuation("session", continueSelection, item);
-        };
+        const selectSession = () => openSessionFromList(session.session_id, item);
         const revealGroup = () => {
           state.revealedSensitiveSessionLists.add(session.group_id);
           renderSessions();
@@ -10698,61 +10735,101 @@
         done: { label: "DONE", icon: "done" },
         expired: { label: "EXPIRED", icon: "" },
       };
-      const NOTE_ORIGIN = { paused: "when you paused it", done: "when you marked it Done", expired: "when it expired" };
+      const NOTE_SLOW_SECONDS = 180;
+      const CLOSED_STATES = ["done", "expired"];
+
+      function noteStamp(unix) {
+        if (!unix) return "";
+        const options = { hour: "2-digit", minute: "2-digit", timeZone: state.displayTimezone || undefined };
+        let time;
+        try {
+          time = new Date(unix * 1000).toLocaleTimeString("pl-PL", options);
+        } catch (_) {
+          time = new Date(unix * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+        }
+        return `${shortDate(unix)} · ${time}`;
+      }
+
+      // where a note stands: none, queued (due, or waiting for Codex), writing, failed or written
+      function notePhase(name, current) {
+        if (!["paused", "done", "expired"].includes(name)) return "none";
+        const note = current?.note || null;
+        if (note?.status === "running") return "writing";
+        if (note?.status === "queued" || current?.note_waiting) return "queued";
+        if (note?.status === "failed") return "failed";
+        if (note?.content) return "written";
+        return "missing";
+      }
 
       function renderStateCard() {
         window.clearTimeout(state.summaryPollTimer);
+        window.clearInterval(state.summaryClock);
         const session = state.selectedSession;
         const current = session ? state.selectedState : null;
         const enabled = Boolean(current?.enabled);
         const name = current?.state || "active";
         const guarded = selectedThreadIsGuarded();
+        const expiring = enabled && name === "expiring";
 
         summaryDom.chip.hidden = !enabled;
-        summaryDom.stateButton.hidden = !enabled;
+        summaryDom.stateButton.hidden = !enabled || expiring;
+        summaryDom.stateChoices.hidden = !expiring;
         summaryDom.chip.parentElement.hidden = !enabled;
-        if (!enabled) summaryDom.stateMenu.hidden = true;
+        if (!enabled || expiring) closeStateMenu();
         if (enabled) {
           const chip = STATE_CHIP[name];
           summaryDom.chip.dataset.state = name;
           summaryDom.chip.replaceChildren();
           if (chip.icon === "dot") summaryDom.chip.append(spanCls("chip-dot"));
           else if (chip.icon) summaryDom.chip.append(stateIcon(chip.icon));
-          summaryDom.chip.append(document.createTextNode(chip.label));
+          summaryDom.chip.append(document.createTextNode(expiring ? `EXPIRES IN ${daysUntil(current.changes_at)} D` : chip.label));
           summaryDom.chip.title = current.read_only ? "Models can read this session but not add to it" : "";
         }
+        if (expiring) renderStateChoices();
+        dom.stage.classList.toggle("is-closed", enabled && CLOSED_STATES.includes(name));
 
+        const phase = notePhase(name, current);
+        const hasNote = phase !== "none";
+        const working = phase === "queued" || phase === "writing";
         const override = session ? state.summaryCard.get(session.session_id) : undefined;
-        const showCard = enabled && !guarded && (override ?? Boolean(current.read_only));
+        const showCard = enabled && hasNote && !guarded && (override ?? Boolean(current.read_only));
         summaryDom.layer.hidden = !showCard;
         dom.threadSensitiveContent.classList.toggle("has-summary", showCard);
+        dom.layoutSeg.classList.toggle("is-muted", showCard);
+        state.summaryLocks = { seg: showCard, dock: phase === "none", regenerate: false };
         if (showCard) dom.threadSensitiveContent.scrollTop = 0;
-        const note = current?.note || null;
-        const hasNote = ["paused", "done", "expired"].includes(name);
-        const working = Boolean(hasNote && note && (note.status === "queued" || note.status === "running"));
-        renderSummaryDock(session, current, guarded, showCard, working);
-        if (working) state.summaryPollTimer = window.setTimeout(() => refreshState(session.session_id), 4000);
+        renderSummaryDock(session, current, guarded, showCard, phase);
+        applySummaryLocks();
+        if (working) state.summaryPollTimer = window.setTimeout(() => refreshState(session.session_id), 3000);
         if (!showCard) return;
 
-        const written = Boolean(hasNote && note?.content && !note.outdated);
+        const note = current.note || null;
         summaryDom.meta.replaceChildren();
-        const facts = [];
-        if (written && note.edited) facts.push("edited by you");
-        else if (written) facts.push(`written ${NOTE_ORIGIN[name]}${note.model ? ` · ${note.model}` : ""}`);
-        if (name === "paused" && !current.models_see_until) facts.push("models see it while it stays paused");
-        else if (current.models_see_until) facts.push(`models see it until ${shortDate(current.models_see_until)}`);
-        summaryDom.meta.append(spanCls("", facts.join(" · ")));
+        if (note?.model && (phase === "written" || phase === "writing")) summaryDom.meta.append(spanCls("summary-model", note.model));
+        if (phase === "written") summaryDom.meta.append(spanCls("", note.edited ? `edited by you · ${noteStamp(note.updated_at)}` : noteStamp(note.written_at)));
+        else if (phase === "writing") summaryDom.meta.append(spanCls("", `started ${noteStamp(note.updated_at)}`));
 
+        let slow = false;
         summaryDom.body.replaceChildren();
-        if (!hasNote) {
-          summaryDom.body.append(noteNode("Active: models see this session's latest chapter titles, so there is no note to write."));
-        } else if (state.editingNote) {
+        if (state.editingNote) {
           summaryDom.body.append(noteEditor(note?.content || ""));
-        } else if (working) {
-          summaryDom.body.append(noteNode(note.status === "running" ? "Writing the note…" : "Waiting for Codex to write the note…"));
-        } else if (note?.status === "failed") {
+        } else if (phase === "writing") {
+          const started = note.updated_at || Math.floor(Date.now() / 1000);
+          const seconds = () => Math.max(0, Math.floor(Date.now() / 1000) - started);
+          slow = seconds() > NOTE_SLOW_SECONDS;
+          const clock = spanCls("note-progress-time", "");
+          const tickClock = () => {
+            const value = seconds();
+            clock.textContent = value < 60 ? `${value} s` : `${Math.floor(value / 60)} min ${value % 60} s`;
+          };
+          tickClock();
+          state.summaryClock = window.setInterval(tickClock, 1000);
+          summaryDom.body.append(noteProgress(slow ? "Taking longer than usual. Rewrite starts over." : "Writing the note…", clock, false));
+        } else if (phase === "queued") {
+          summaryDom.body.append(noteProgress("Queued · starts in a moment", null, true));
+        } else if (phase === "failed") {
           summaryDom.body.append(noteNode(`No note: ${note.error || "Codex failed."} Rewrite tries again.`));
-        } else if (written) {
+        } else if (phase === "written") {
           const text = document.createElement("p");
           text.className = "note-text";
           text.textContent = note.content;
@@ -10760,10 +10837,54 @@
         } else {
           summaryDom.body.append(noteNode("No note yet. Codex writes it while Runs models is on, or now with Rewrite."));
         }
-        summaryDom.regenerate.hidden = !hasNote;
-        summaryDom.regenerate.disabled = working;
-        summaryDom.copy.hidden = !written;
-        summaryDom.editPrompt.hidden = !hasNote || state.editingNote;
+        summaryDom.regenerate.hidden = false;
+        state.summaryLocks.regenerate = phase === "queued" || (phase === "writing" && !slow);
+        applySummaryLocks();
+        summaryDom.copy.hidden = phase !== "written";
+        summaryDom.editPrompt.hidden = working || state.editingNote;
+        summaryDom.editPrompt.parentElement.hidden = summaryDom.editPrompt.hidden;
+      }
+
+      // setBusy(false) enables every button, so the summary's locks are set again after it
+      function applySummaryLocks() {
+        const locks = state.summaryLocks || {};
+        for (const btn of dom.layoutSeg.querySelectorAll("button")) btn.disabled = Boolean(locks.seg);
+        summaryDom.dock.disabled = Boolean(locks.dock);
+        summaryDom.regenerate.disabled = Boolean(locks.regenerate);
+      }
+
+      function noteProgress(text, clock, queued) {
+        const wrap = div("note-progress");
+        const row = div("note-progress-row");
+        const spinner = spanCls(queued ? "note-spinner is-queued" : "note-spinner");
+        spinner.setAttribute("aria-hidden", "true");
+        row.append(spinner, spanCls("", text));
+        if (clock) row.append(clock);
+        row.setAttribute("role", "status");
+        wrap.append(row);
+        if (!queued) {
+          const skeleton = div("note-skeleton");
+          skeleton.setAttribute("aria-hidden", "true");
+          skeleton.append(spanCls(""), spanCls(""));
+          wrap.append(skeleton);
+        }
+        return wrap;
+      }
+
+      // an expiring session: the strip's three choices, right under the title
+      function renderStateChoices() {
+        const box = summaryDom.stateChoices;
+        box.replaceChildren();
+        const pick = (choice, label, icon) => {
+          const node = button(label, () => setSessionState(choice), "");
+          if (icon) {
+            const glyph = stateIcon(icon);
+            if (icon === "pin") glyph.style.color = "var(--accent-ink)";
+            node.prepend(glyph);
+          }
+          return node;
+        };
+        box.append(pick("active", "Keep active"), pick("paused", "Pause", "pin"), pick("done", "Done", "done"));
       }
 
       function noteEditor(content) {
@@ -10800,20 +10921,21 @@
         return wrap;
       }
 
-      function renderSummaryDock(session, current, guarded, shown, working) {
+      function renderSummaryDock(session, current, guarded, shown, phase) {
         const dock = summaryDom.dock;
         dock.hidden = !session || !current?.enabled || guarded;
         if (dock.hidden) return;
         const note = current.note;
+        const working = phase === "queued" || phase === "writing";
         dock.setAttribute("aria-pressed", String(shown));
         dock.classList.toggle("is-paper", false);
         dock.classList.toggle("is-working", working);
-        dock.classList.toggle("is-failed", note?.status === "failed");
-        dock.classList.toggle("is-outdated", Boolean(note?.outdated));
-        dock.classList.toggle("is-done", Boolean(note?.content) && !note?.outdated && !working);
-        const status = working ? "being written" : note?.status === "failed" ? "failed"
-          : note?.outdated ? "outdated" : note?.content ? "written" : "none";
-        const action = shown ? "Hide what models see" : "Show what models see";
+        dock.classList.toggle("is-failed", phase === "failed");
+        dock.classList.toggle("is-outdated", phase === "written" && Boolean(note?.outdated));
+        dock.classList.toggle("is-done", phase === "written" && !note?.outdated);
+        const status = { none: "active sessions have none", queued: "queued", writing: "being written", failed: "failed", missing: "none yet" }[phase]
+          || (note?.outdated ? "outdated" : "written");
+        const action = phase === "none" ? "Summary" : shown ? "Hide summary" : "Show summary";
         dock.setAttribute("aria-label", `${action}. Note: ${status}`);
         summaryDom.dockLabel.textContent = `${action} · ${status}`;
       }
@@ -14051,7 +14173,10 @@
         for (const node of document.querySelectorAll("button")) node.disabled = value;
         dom.timezoneSelect.disabled = value;
         renderSessionGroupSelect();
-        if (!value) renderFileWorkspaceMode();
+        if (!value) {
+          renderFileWorkspaceMode();
+          applySummaryLocks();
+        }
       }
 
       function setStatus(message, tone) {

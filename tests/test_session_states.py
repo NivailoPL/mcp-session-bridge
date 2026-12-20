@@ -330,6 +330,23 @@ def test_pause_writes_a_paused_note(tmp_path):
     assert "paused this conversation" in codex.calls[0]["message"]
 
 
+def test_note_waiting_says_when_the_queue_will_write_it_by_itself(tmp_path):
+    codex = FakeCodex([GOOD_DONE])
+    store, runtime = build(tmp_path, codex)
+    session_with_turns(store, "s1", days_ago=2)
+    assert runtime.note_waiting("s1") is False  # active: no note
+
+    store.set_session_state("s1", DONE)
+    assert runtime.note_waiting("s1") is True
+    store.set_token_features({"enabled": False})
+    assert runtime.note_waiting("s1") is False  # Runs models off: nothing will start
+    store.set_token_features({"enabled": True})
+
+    drain(runtime)
+    assert runtime.note_waiting("s1") is False  # written
+    assert SessionStates(store, None, fallback_model=lambda: "x").note_waiting("s1") is False
+
+
 def test_a_note_over_the_limit_is_retried_once_then_failed(tmp_path):
     codex = FakeCodex(["x" * 260, GOOD_DONE])
     store, runtime = build(tmp_path, codex)
@@ -684,6 +701,7 @@ def test_admin_state_note_settings_and_fill_routes(admin_client, load_main):
     assert client.put("/admin/api/sessions/s1/note", json={"content": "x" * 241}, headers=headers).status_code == 400
     detail = client.get("/admin/api/sessions/s1").json()
     assert detail["state"]["note"]["edited"] is True
+    assert detail["state"]["note_waiting"] is False  # the owner's wording stays
 
     fill = client.get("/admin/api/session-states/fill")
     assert fill.status_code == 200 and "estimate" in fill.json()

@@ -659,6 +659,14 @@ class SessionStates:
                 due.append((state["since"] or 0, row["session_id"], kind))
         return [(session_id, kind) for _, session_id, kind in sorted(due)]
 
+    def note_waiting(self, session_id: str) -> bool:
+        """Whether the automatic queue will write this session's note by itself, soon."""
+        if self.codex is None or not self.saved():
+            return False
+        if not self.settings()["enabled"] or not self.store.get_token_features()["enabled"]:
+            return False
+        return any(due_id == session_id for due_id, _kind in self.candidates())
+
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
