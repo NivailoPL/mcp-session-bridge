@@ -11,9 +11,10 @@ Two small additions to the session header in the admin viewer:
   Same number as the session list (`exchange_count × 2`; excluded exchanges
   are not counted).
 - **T1, topic breadcrumb**: the group label line becomes
-  `GROUP › ● MAIN TOPIC +N`. The group stays; the topic is added after it.
-  `+N` opens a small list of every topic in this session with its chapters
-  and turns.
+  `GROUP › ● MAIN TOPIC`. The group stays; the topic is added after it.
+  Clicking the topic opens a small list of every topic in this session with
+  its chapters and turns. How many more there are is not shown up front
+  (cleaner header, changed 2026-12-21).
 
 The session list is out of scope; its "N turns" stays as it is.
 
@@ -21,8 +22,7 @@ The session list is out of scope; its "N turns" stays as it is.
 
 Topics belong to chapters, not sessions. One session can have zero, one or
 several topics, plus chapters still in Unsorted. The header shows one main
-topic and says how many more there are, so it never pretends the session
-has a single topic.
+topic; the full list is one click away on its name.
 
 ## Backend
 
@@ -39,8 +39,8 @@ has a single topic.
 | `off` (Topics switched off) | group only, as today |
 | `excluded` (sensitive group, sensitive chapters not sent) | group only |
 | `no_chapters` | `GROUP › No chapters yet` (muted) |
-| `unsorted` (chapters exist, none in a real topic) | `GROUP › Unsorted · N chapters` |
-| `ok` | `GROUP › ● Topic +N` |
+| `unsorted` (chapters exist, none in a real topic) | group only |
+| `ok` | `GROUP › ● Topic` (click: the list) |
 | request failed | `GROUP › Topics didn't load` (the rest of the header still works) |
 
 - Main topic rule: `main_topic_key()` in `app/admin_topics.py`.
@@ -49,8 +49,8 @@ has a single topic.
 
 - `#sessionTurnBadge` inside `.session-title-line`, hidden when there is no
   session or the thread is guarded.
-- `#sessionTopicCrumb` after `#sessionGroupLabel`: separator, dot, name,
-  `+N` button with a popover (Esc and click outside close it).
+- `#sessionTopicCrumb` after `#sessionGroupLabel`: separator, then the topic
+  name as a button with a popover (Esc and click outside close it).
 - Loaded per selected session; a stale answer for a session that is no
   longer selected is dropped. Hidden while the thread is guarded.
 
