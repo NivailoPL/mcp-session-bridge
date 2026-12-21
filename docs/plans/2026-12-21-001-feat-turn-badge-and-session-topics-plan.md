@@ -1,15 +1,17 @@
 # Turn badge and session topics in the session header
 
 Date: 2026-12-21 · Branch: `release/2026.12.1-beta`
-Mockup: canvas "Licznik tur i Tematy w widoku sesji" (variants D and T1).
+Mockup: canvas "Licznik tur i Tematy w widoku sesji" (variants A and T1).
 
 ## Goal
 
 Two small additions to the session header in the admin viewer:
 
-- **D, turn badge**: a bold, framed `84 turns` right after the session title.
-  Same number as the session list (`exchange_count × 2`; excluded exchanges
-  are not counted).
+- **A, turn meter**: `84 / TURNS` in a card of its own, left of the token
+  meter and in its style. Same number as the session list
+  (`exchange_count × 2`; excluded exchanges are not counted). Variant D (a
+  framed badge right after the title) shipped first and was replaced on
+  2026-12-21: the title reads best alone.
 - **T1, topic breadcrumb**: the group label line becomes
   `GROUP › ● MAIN TOPIC`. The group stays; the topic is added after it.
   Clicking the topic opens a small list of every topic in this session with
@@ -47,8 +49,9 @@ topic; the full list is one click away on its name.
 
 ## Frontend (`web/admin-viewer.html`)
 
-- `#sessionTurnBadge` inside `.session-title-line`, hidden when there is no
-  session or the thread is guarded.
+- `#turnMeter` before `#tokenMeter` in `.session-hero`, rendered with the
+  token meter; hidden with no turns, a blank placeholder while the thread is
+  guarded.
 - `#sessionTopicCrumb` after `#sessionGroupLabel`: separator, then the topic
   name as a button with a popover (Esc and click outside close it).
 - Loaded per selected session; a stale answer for a session that is no
