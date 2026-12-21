@@ -896,25 +896,35 @@
     .token-meter-name { min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .token-meter-legend b { color: #d5d8e4; font-weight: 700; }
     .token-meter.is-redacted { --m: rgba(255, 255, 255, .09); }
-    /* turn meter: one number that opens the toolbar, in the same well as the view switcher. The
-       minimum fits three digits, so switching sessions does not move the switcher */
+    /* turn meter: opens the toolbar, in the same well as the view switcher. The number's slot fits
+       three digits, so switching sessions does not move the switcher */
     .turn-meter {
-      flex: 0 0 auto; display: flex; align-items: baseline; justify-content: center; gap: 6px;
-      min-width: 5.375rem; height: 38px; padding: 0 6px; line-height: 36px;
+      flex: 0 0 auto; display: flex; align-items: baseline;
+      height: 38px; padding: 0 8px; line-height: 36px;
       border: 1px solid rgba(255, 255, 255, .06); border-radius: 10px;
       background: rgba(0, 0, 0, .25);
       font-variant-numeric: tabular-nums;
     }
     .turn-meter[hidden] { display: none; }
-    .turn-meter .token-meter-total { font-size: 15px; letter-spacing: -.01em; line-height: inherit; }
-    .turn-meter .token-meter-unit { letter-spacing: .1em; }
-    /* a small desktop keeps the number alone (its tooltip names it), so the toolbar stays one row */
-    @media (min-width: 1280px) and (max-width: 1399px) {
-      .turn-meter { min-width: 2.75rem; padding: 0 8px; }
-      .turn-meter .token-meter-unit { display: none; }
+    .turn-meter .token-meter-total { min-width: 28px; text-align: center; font-size: 15px; letter-spacing: -.01em; line-height: inherit; }
+    .turn-meter-label { display: grid; grid-template-columns: 1fr; }
+    .turn-meter-label > span { min-width: 0; overflow: hidden; padding-left: 6px; letter-spacing: .1em; white-space: nowrap; }
+    /* on a desktop the word unrolls on hover, like the view labels. A pointer passing through does
+       not trigger it, and the group select gives up exactly the room it takes, so the row never wraps */
+    @media (min-width: 1280px) {
+      .turn-meter .token-meter-total, .turn-meter-label, .turn-meter-label > span {
+        transition: min-width .28s cubic-bezier(.3, .8, .3, 1) .2s, grid-template-columns .28s cubic-bezier(.3, .8, .3, 1) .2s,
+          padding-left .28s cubic-bezier(.3, .8, .3, 1) .2s, opacity .18s ease .2s;
+      }
+      .top-actions .session-group-select { transition: border-color .16s ease, box-shadow .16s ease, min-width .28s cubic-bezier(.3, .8, .3, 1) .2s; }
+      .turn-meter:not(:hover) .turn-meter-label { grid-template-columns: 0fr; opacity: 0; }
+      .turn-meter:not(:hover) .turn-meter-label > span { padding-left: 0; }
+      .turn-meter:hover .token-meter-total { min-width: 0; }
+      .turn-meter:hover :is(.token-meter-total, .turn-meter-label, .turn-meter-label > span) { transition-delay: .09s; }
+      .top-actions .turn-meter:hover ~ .session-group-select { transition-delay: 0s, 0s, .09s; }
     }
     .turn-meter.is-redacted { align-items: center; }
-    .turn-meter.is-redacted .token-meter-total { width: 1.5rem; height: 12px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
+    .turn-meter.is-redacted .token-meter-total { width: 1.75rem; height: 12px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
     .token-meter.is-redacted .token-meter-total { width: 5.5rem; height: 18px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
     .token-meter-redacted { width: 5.5rem; height: 9px; border-radius: 3px; background: rgba(255, 255, 255, .09); }
 
@@ -1777,7 +1787,8 @@
     @media (min-width: 1280px) {
       .top-actions { flex-wrap: nowrap; }
       .top-actions > * { flex-shrink: 0; }
-      .top-actions .session-group-select { flex-shrink: 9999; min-width: 8rem; }
+      .top-actions .session-group-select { flex-shrink: 1000000; min-width: 7rem; }
+      .top-actions .turn-meter:hover ~ .session-group-select { min-width: 3.9rem; }
       .top-actions .session-state-line { flex-shrink: 1; min-width: 0; gap: 4px 8px; }
     }
 
@@ -2609,9 +2620,9 @@
           </div>
         </div>
         <div class="top-actions">
-          <div id="turnMeter" class="turn-meter" title="Turns in this session" hidden>
+          <div id="turnMeter" class="turn-meter" hidden>
             <span id="turnMeterTotal" class="token-meter-total">0</span>
-            <span class="token-meter-unit">Turns</span>
+            <span class="turn-meter-label"><span class="token-meter-unit">Turns</span></span>
           </div>
           <div id="layoutSeg" class="seg" role="tablist" aria-label="Exchange layout">
             <button type="button" data-layout="pairs" class="is-active" title="Pairs - USER to MODEL exchanges (editing)">
