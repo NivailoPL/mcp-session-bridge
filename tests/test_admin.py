@@ -30,6 +30,11 @@ def test_admin_login_uses_dark_branding_and_inline_lockup(load_main) -> None:
     assert 'class="login-logo"' in response.text
     assert '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 96"' in response.text
     assert "/admin/assets/brand/svg/lockup-horizontal-dark.svg" not in response.text
+    assert '<h1>The conversation<br><span class="pearl-text">continues.</span></h1>' in response.text
+    assert 'class="span-bar"' in response.text
+    assert 'class="voice-row"' in response.text
+    assert "signal-mark" not in response.text
+    assert "<script" not in response.text.lower()
     autofill_style = response.text[response.text.index("input:-webkit-autofill") : response.text.index(".login-submit")]
     for selector in (
         "input:-webkit-autofill",

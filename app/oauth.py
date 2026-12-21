@@ -19,7 +19,7 @@ from app.connectors import (
     redirect_label,
 )
 from app.consent_session import ConsentSessions
-from app.login_page import ARROW_ICON, alert_html, render_login_page
+from app.login_page import ARROW_ICON, SHIELD_ICON, alert_html, render_login_page
 from app.rate_limits import LoginGuard, SlidingWindowLimiter, client_ip, retry_message
 from app.security import hash_secret, pkce_s256, token_urlsafe
 from app.settings import Settings
@@ -522,7 +522,7 @@ class OAuthHandlers:
             {deny}
           </div>
         </form>
-        <p class="login-footer"><span class="status-dot is-warn" aria-hidden="true"></span><span>Not you? Choose Deny or close this page.</span></p>"""
+        <p class="login-footer is-warn">{SHIELD_ICON}<span>Not you? Choose Deny or close this page.</span></p>"""
         else:
             intro = "Sign in to let it read and save the sessions you share with it."
             form = f"""        <form class="login-form" method="post" action="/oauth/login">
@@ -540,7 +540,7 @@ class OAuthHandlers:
             {deny}
           </div>
         </form>
-        <p class="login-footer"><span class="status-dot is-warn" aria-hidden="true"></span><span>Not you? Choose Deny or close this page. Nothing is shared until you sign in.</span></p>"""
+        <p class="login-footer is-warn">{SHIELD_ICON}<span>Not you? Choose Deny or close this page. Nothing is shared until you sign in.</span></p>"""
         panel = f"""        <div class="form-header">
           <p class="eyebrow">Authorize connector</p>
           <h2 id="login-title">A harness wants in</h2>
@@ -579,12 +579,13 @@ class OAuthHandlers:
         return render_login_page(
             page_title="Authorize connector \u00b7 MCP Session Bridge",
             visual_eyebrow="Connector access",
-            visual_title="The conversation continues.",
+            visual_title="The conversation",
+            visual_title_accent="continues.",
             visual_copy=(
                 "A harness that signs in here can read and add to every session whose ID it is "
                 "given, and to session groups."
             ),
-            meta_label="OAUTH / CONNECT",
+            meta_label="OAUTH 2.1 · PKCE",
             meta_text="Owner sign-in for a connector",
             panel_html=panel,
             status_code=status_code,

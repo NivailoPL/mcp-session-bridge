@@ -94,7 +94,7 @@ from app.output_probe import (
     validate_transcript_chunk_limits,
 )
 from app.consent_session import ConsentSessions
-from app.login_page import ARROW_ICON, alert_html, render_login_page
+from app.login_page import ARROW_ICON, LOCK_ICON, alert_html, render_login_page
 from app.rate_limits import LoginGuard, client_ip, retry_message
 from app.security import token_urlsafe
 from app.settings import ROOT, Settings
@@ -2352,9 +2352,9 @@ class AdminHandlers:
     ) -> HTMLResponse:
         escaped_next = html.escape(next_path, quote=True)
         panel = f"""        <div class="form-header">
-          <p class="eyebrow">Secure access</p>
+          <p class="eyebrow">Owner sign-in</p>
           <h2 id="login-title">Welcome back</h2>
-          <p>Sign in to continue to your admin workspace.</p>
+          <p>Sign in to continue to your Bridge workspace.</p>
         </div>
         {alert_html(error)}
         <form class="login-form" method="post" action="/admin/login">
@@ -2367,16 +2367,17 @@ class AdminHandlers:
             <label for="password">Password</label>
             <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
           </div>
-          <button class="login-submit" type="submit"><span>Log in</span>{ARROW_ICON}</button>
+          <button class="login-submit" type="submit"><span>Sign in</span>{ARROW_ICON}</button>
         </form>
-        <p class="login-footer"><span class="status-dot" aria-hidden="true"></span><span>Your session is private and protected.</span></p>"""
+        <p class="login-footer">{LOCK_ICON}<span>Single-user server · Your session is private and protected.</span></p>"""
         return render_login_page(
             page_title="MCP Session Bridge Admin",
             visual_eyebrow="Private workspace",
-            visual_title="Keep the bridge in view.",
-            visual_copy="A focused space for conversations, context, and the work around them.",
-            meta_label="ADMIN / ACCESS",
-            meta_text="Protected session workspace",
+            visual_title="The conversation",
+            visual_title_accent="continues.",
+            visual_copy="A shared notebook between models. Keep every exchange whole, durable, and on your own server.",
+            meta_label="SELF-HOSTED · SQLITE",
+            meta_text="Whole threads, never distilled",
             panel_html=panel,
             status_code=status_code,
             headers={**self._admin_headers(), **(headers or {})},
