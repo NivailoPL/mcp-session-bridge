@@ -896,19 +896,30 @@
     .token-meter-name { min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .token-meter-legend b { color: #d5d8e4; font-weight: 700; }
     .token-meter.is-redacted { --m: rgba(255, 255, 255, .09); }
-    /* turn meter: the token meter's twin, one number in its own card so the title stays alone */
+    /* turn meter: one number that opens the toolbar, in the same well as the view switcher. The
+       minimum fits three digits, so switching sessions does not move the switcher */
     .turn-meter {
-      flex: 0 0 auto; display: grid; gap: 4px; align-content: center; padding: 9px 14px;
-      border: 1px solid rgba(255, 255, 255, .06); border-radius: 12px;
-      background: rgba(0, 0, 0, .22);
+      flex: 0 0 auto; display: flex; align-items: baseline; justify-content: center; gap: 6px;
+      min-width: 5.375rem; height: 38px; padding: 0 6px; line-height: 36px;
+      border: 1px solid rgba(255, 255, 255, .06); border-radius: 10px;
+      background: rgba(0, 0, 0, .25);
       font-variant-numeric: tabular-nums;
     }
-    .turn-meter.is-redacted .token-meter-total { width: 2.5rem; height: 18px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
+    .turn-meter[hidden] { display: none; }
+    .turn-meter .token-meter-total { font-size: 15px; letter-spacing: -.01em; line-height: inherit; }
+    .turn-meter .token-meter-unit { letter-spacing: .1em; }
+    /* a small desktop keeps the number alone (its tooltip names it), so the toolbar stays one row */
+    @media (min-width: 1280px) and (max-width: 1399px) {
+      .turn-meter { min-width: 2.75rem; padding: 0 8px; }
+      .turn-meter .token-meter-unit { display: none; }
+    }
+    .turn-meter.is-redacted { align-items: center; }
+    .turn-meter.is-redacted .token-meter-total { width: 1.5rem; height: 12px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
     .token-meter.is-redacted .token-meter-total { width: 5.5rem; height: 18px; border-radius: 4px; background: rgba(255, 255, 255, .09); }
     .token-meter-redacted { width: 5.5rem; height: 9px; border-radius: 3px; background: rgba(255, 255, 255, .09); }
 
     .top-actions {
-      display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-start; align-items: center;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; align-items: center;
       padding: 10px 0; border-top: 1px solid var(--stroke-soft);
     }
     .top-actions-spacer { flex: 1; }
@@ -2588,10 +2599,6 @@
             </div>
             <div id="sessionMeta" class="meta">Conversation history correction panel.</div>
           </div>
-          <div id="turnMeter" class="turn-meter" hidden>
-            <span id="turnMeterTotal" class="token-meter-total">0</span>
-            <span class="token-meter-unit">Turns</span>
-          </div>
           <div id="tokenMeter" class="token-meter" hidden>
             <div class="token-meter-head">
               <span id="tokenMeterTotal" class="token-meter-total">0</span>
@@ -2602,6 +2609,10 @@
           </div>
         </div>
         <div class="top-actions">
+          <div id="turnMeter" class="turn-meter" title="Turns in this session" hidden>
+            <span id="turnMeterTotal" class="token-meter-total">0</span>
+            <span class="token-meter-unit">Turns</span>
+          </div>
           <div id="layoutSeg" class="seg" role="tablist" aria-label="Exchange layout">
             <button type="button" data-layout="pairs" class="is-active" title="Pairs - USER to MODEL exchanges (editing)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="16" rx="1.5"></rect><rect x="13" y="4" width="8" height="16" rx="1.5"></rect></svg>
