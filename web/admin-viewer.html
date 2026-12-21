@@ -599,20 +599,31 @@
       font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; font-weight: 500; letter-spacing: .12em;
     }
     .session-closed-chip[hidden] { display: none; }
-    .session-closed-chip[data-state="active"] { border-color: rgba(52, 211, 153, .6); background: rgba(52, 211, 153, .12); color: #c9f3e2; }
     .session-closed-chip[data-state="expiring"] { border-color: color-mix(in oklab, var(--expiring) 60%, transparent); background: color-mix(in oklab, var(--expiring) 14%, transparent); color: var(--expiring-ink); }
-    .session-closed-chip[data-state="paused"] { border-color: rgba(122, 125, 240, .7); background: rgba(99, 102, 241, .18); color: #d5d6fb; }
-    .session-closed-chip[data-state="expired"] { border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .05); color: var(--muted); }
     .session-closed-chip svg { width: 12px; height: 12px; }
-    .session-closed-chip .chip-dot { width: 7px; height: 7px; border-radius: var(--r-pill); background: var(--ok); }
     .session-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .session-state-line[hidden] { display: none; }
     .session-state-line .session-closed-chip { margin-right: 0; }
     .session-state-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
-    .session-state-button { min-height: 22px; padding: 0 7px 0 9px; gap: 3px; border: 1px solid #a9c4dc; border-radius: var(--r-pill); background: #a9c4dc; color: #0b2233; font-size: 10px; font-weight: 700; }
+    /* the state is one pill in the summary card's color: glyph and name at rest, "Change" on hover */
+    .session-state-button {
+      min-height: 26px; padding: 0 8px 0 10px; gap: 0;
+      border: 1px solid #a9c4dc; border-radius: var(--r-pill); background: #a9c4dc; color: #0b2233;
+      font-size: var(--t-label); font-weight: 700; white-space: nowrap;
+    }
+    .session-state-glyph { display: inline-flex; margin-right: 6px; }
+    .session-state-glyph:empty { display: none; }
+    .session-state-glyph .chip-dot { width: 7px; height: 7px; border-radius: var(--r-pill); background: #047857; }
+    .session-state-name { overflow: hidden; font-family: "Geist Mono", ui-monospace, monospace; font-weight: 600; letter-spacing: .1em; }
+    .session-state-button.is-confirmed { animation: pill-press .34s cubic-bezier(.3, .8, .3, 1); }
+    .session-state-button.is-confirmed .session-state-glyph { animation: pill-glyph .5s cubic-bezier(.3, .8, .3, 1); }
+    @keyframes pill-press { 35% { transform: scale(.94); } }
+    @keyframes pill-glyph { 40% { transform: scale(1.7); } }
     .session-state-wrap:has(> .session-state-button[hidden]) { display: none; }
     .session-state-button:hover { background: #a9c4dc; filter: brightness(1.1); }
-    .session-state-button svg { width: 11px; height: 11px; }
+    .session-state-button svg { width: 12px; height: 12px; }
+    .session-state-button .chevron { margin-left: 4px; transition: transform .2s ease; }
+    .session-state-button[aria-expanded="true"] .chevron { transform: rotate(180deg); }
     .session-state-button[hidden], .session-state-menu[hidden] { display: none; }
     .session-state-menu {
       position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
@@ -628,7 +639,6 @@
     .note-editor-row { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); }
     .note-editor-row .spacer { flex: 1; }
     .note-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
-    .session-closed-chip .closed-check { width: 12px; height: 12px; }
     .closed-check { display: block; width: 13px; height: 13px; flex: 0 0 auto; }
     .session-meta-line.is-closed .closed-check { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
     /* Summary: its own card in the rail, frost like the summary itself; lit while the card is shown */
@@ -908,19 +918,18 @@
     .turn-meter[hidden] { display: none; }
     .turn-meter .token-meter-total { min-width: 28px; text-align: center; font-size: 15px; letter-spacing: -.01em; line-height: inherit; }
     .turn-meter-label { display: grid; grid-template-columns: 1fr; }
-    .turn-meter-label > span { min-width: 0; overflow: hidden; padding-left: 6px; letter-spacing: .1em; white-space: nowrap; }
-    /* on a desktop the word unrolls on hover, like the view labels. A pointer passing through does
-       not trigger it, and the group select gives up exactly the room it takes, so the row never wraps */
+    .turn-meter-label > span { min-width: 0; overflow: hidden; padding-left: 4px; letter-spacing: .1em; white-space: nowrap; }
+    /* on a desktop the word unrolls on hover, like the view labels, while the number stays put.
+       A pointer passing through does not trigger it, and the group select gives up exactly the room it takes, so the row never wraps */
     @media (min-width: 1280px) {
-      .turn-meter .token-meter-total, .turn-meter-label, .turn-meter-label > span {
-        transition: min-width .28s cubic-bezier(.3, .8, .3, 1) .2s, grid-template-columns .28s cubic-bezier(.3, .8, .3, 1) .2s,
+      .turn-meter-label, .turn-meter-label > span {
+        transition: grid-template-columns .28s cubic-bezier(.3, .8, .3, 1) .2s,
           padding-left .28s cubic-bezier(.3, .8, .3, 1) .2s, opacity .18s ease .2s;
       }
       .top-actions .session-group-select { transition: border-color .16s ease, box-shadow .16s ease, min-width .28s cubic-bezier(.3, .8, .3, 1) .2s; }
       .turn-meter:not(:hover) .turn-meter-label { grid-template-columns: 0fr; opacity: 0; }
       .turn-meter:not(:hover) .turn-meter-label > span { padding-left: 0; }
-      .turn-meter:hover .token-meter-total { min-width: 0; }
-      .turn-meter:hover :is(.token-meter-total, .turn-meter-label, .turn-meter-label > span) { transition-delay: .09s; }
+      .turn-meter:hover :is(.turn-meter-label, .turn-meter-label > span) { transition-delay: .09s; }
       .top-actions .turn-meter:hover ~ .session-group-select { transition-delay: 0s, 0s, .09s; }
     }
     .turn-meter.is-redacted { align-items: center; }
@@ -938,7 +947,22 @@
     .export-menu { position: relative; }
     .export-menu-trigger { min-height: 38px; }
     .export-menu-trigger svg { width: 15px; height: 15px; }
-    .export-menu-trigger .chevron { width: 14px; height: 14px; color: var(--muted); }
+    .export-menu-trigger { padding: 0 11px; gap: 0; }
+    .export-menu-trigger .export-done-icon { display: none; color: var(--ok); }
+    .export-menu-trigger.is-done .export-done-icon { display: block; }
+    .export-menu-trigger.is-done .export-icon { display: none; }
+    /* a word that waits inside its button and unrolls to its own width */
+    .hover-label { display: grid; grid-template-columns: 1fr; }
+    .hover-label > span { min-width: 0; overflow: hidden; padding-left: 7px; white-space: nowrap; }
+    .session-state-button .hover-label { display: none; }
+    @media (min-width: 1280px) {
+      .session-state-button .hover-label { display: grid; }
+      .hover-label { grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .28s cubic-bezier(.3, .8, .3, 1) .2s, opacity .18s ease .2s; }
+      .hover-label > span { padding-left: 0; transition: padding-left .28s cubic-bezier(.3, .8, .3, 1) .2s; }
+      :is(button:hover, button:focus-visible, button[aria-expanded="true"], button.is-done) > .hover-label { grid-template-columns: 1fr; opacity: 1; transition-delay: .09s; }
+      :is(button:hover, button:focus-visible, button[aria-expanded="true"], button.is-done) > .hover-label > span { padding-left: 7px; transition-delay: .09s; }
+    }
+    .top-actions .icon-button.is-spinning:disabled { opacity: 1; }
     .export-menu-list {
       position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
       display: grid; gap: 2px; min-width: 12rem; padding: 4px;
@@ -1774,9 +1798,15 @@
     .seg button.is-active { background: var(--glass-3); color: var(--text); }
 
     .session-group-select { width: auto; min-width: 11rem; max-width: 15rem; }
-    .top-actions .seg { max-width: 100%; overflow-x: auto; padding: 3px; border-color: rgba(255, 255, 255, .06); border-radius: 10px; background: rgba(0, 0, 0, .25); }
-    .top-actions .seg button { flex-shrink: 0; min-height: 30px; padding: 0 10px; gap: 0; border-radius: 7px; font-weight: 700; transition: background .24s ease, color .24s ease; }
-    .top-actions .seg button.is-active { background: rgba(255, 255, 255, .1); color: #fff; }
+    .top-actions .seg { position: relative; max-width: 100%; overflow-x: auto; padding: 3px; border-color: rgba(255, 255, 255, .06); border-radius: 10px; background: rgba(0, 0, 0, .25); }
+    .top-actions .seg button { position: relative; z-index: 1; flex-shrink: 0; min-height: 30px; padding: 0 10px; gap: 0; border-radius: 7px; font-weight: 700; transition: background .24s ease, color .24s ease; }
+    .top-actions .seg button.is-active { background: transparent; color: #fff; }
+    /* one highlight that glides to the active view; placeLayoutThumb() sets where */
+    .top-actions .seg::before {
+      content: ""; position: absolute; top: 3px; left: 0; width: var(--thumb-w, 0); height: 30px;
+      border-radius: 7px; background: rgba(255, 255, 255, .1); transform: translateX(var(--thumb-x, 0));
+    }
+    .top-actions .seg.has-thumb::before { transition: transform .28s cubic-bezier(.3, .8, .3, 1), width .28s cubic-bezier(.3, .8, .3, 1); }
     /* only the active view is named: its label unrolls to its own width while the previous one rolls up */
     .seg-label { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .28s cubic-bezier(.3, .8, .3, 1), opacity .18s ease; }
     .seg-label > span { min-width: 0; overflow: hidden; padding-left: 0; white-space: nowrap; transition: padding-left .28s cubic-bezier(.3, .8, .3, 1); }
@@ -1788,7 +1818,7 @@
       .top-actions { flex-wrap: nowrap; }
       .top-actions > * { flex-shrink: 0; }
       .top-actions .session-group-select { flex-shrink: 1000000; min-width: 7rem; }
-      .top-actions .turn-meter:hover ~ .session-group-select { min-width: 3.9rem; }
+      .top-actions .turn-meter:hover ~ .session-group-select { min-width: calc(7rem - 42.5px); }
       .top-actions .session-state-line { flex-shrink: 1; min-width: 0; gap: 4px 8px; }
     }
 
@@ -2649,15 +2679,15 @@
           <select id="sessionGroupSelect" class="session-group-select" aria-label="Session group"></select>
           <div class="session-state-line">
             <span id="sessionClosedChip" class="session-closed-chip" hidden></span>
-            <span class="session-state-wrap"><button id="sessionStateButton" type="button" class="session-state-button" aria-haspopup="menu" aria-expanded="false" hidden>Change state<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button><span id="sessionStateMenu" class="session-state-menu" role="menu" hidden></span></span>
+            <span class="session-state-wrap"><button id="sessionStateButton" type="button" class="session-state-button" aria-haspopup="menu" aria-expanded="false" hidden><span id="sessionStateGlyph" class="session-state-glyph" aria-hidden="true"></span><span id="sessionStateName" class="session-state-name"></span><span class="hover-label"><span>Change</span></span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button><span id="sessionStateMenu" class="session-state-menu" role="menu" hidden></span></span>
             <span id="sessionStateChoices" class="session-state-choices" role="group" aria-label="Decide what happens to this session" hidden></span>
           </div>
           <span class="top-actions-spacer"></span>
           <div class="export-menu">
             <button id="exportMenuButton" type="button" class="ghost export-menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenuList">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"></path></svg>
-              Export
-              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+              <svg class="export-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"></path></svg>
+              <svg class="export-done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>
+              <span class="hover-label"><span id="exportMenuLabel">Export</span></span>
             </button>
             <div id="exportMenuList" class="export-menu-list" role="menu" aria-label="Export" hidden>
               <button id="copyButton" type="button" role="menuitem">Copy transcript</button>
@@ -4045,6 +4075,8 @@
         dock: document.getElementById("summaryDock"),
         dockLabel: document.getElementById("summaryDockLabel"),
         stateButton: document.getElementById("sessionStateButton"),
+        stateGlyph: document.getElementById("sessionStateGlyph"),
+        stateName: document.getElementById("sessionStateName"),
         stateMenu: document.getElementById("sessionStateMenu"),
         stateChoices: document.getElementById("sessionStateChoices"),
         layer: document.getElementById("summaryLayer"),
@@ -4160,6 +4192,7 @@
         editGroupButton: document.getElementById("editGroupButton"),
         exportHtmlButton: document.getElementById("exportHtmlButton"),
         exportMenuButton: document.getElementById("exportMenuButton"),
+        exportMenuLabel: document.getElementById("exportMenuLabel"),
         exportMenuList: document.getElementById("exportMenuList"),
         fileCopyButton: document.getElementById("fileCopyButton"),
         fileDeleteButton: document.getElementById("fileDeleteButton"),
@@ -4573,7 +4606,7 @@
         await saveGroupForm();
       });
       dom.sessionGroupSelect.addEventListener("change", () => moveSelectedSession(dom.sessionGroupSelect.value));
-      dom.refreshButton.addEventListener("click", () => refreshAll());
+      dom.refreshButton.addEventListener("click", () => refreshFromToolbar());
       dom.scrollTopButton.addEventListener("click", () => scrollTranscript("top"));
       dom.scrollPrevButton.addEventListener("click", () => scrollTranscript("prev"));
       dom.scrollNextButton.addEventListener("click", () => scrollTranscript("next"));
@@ -4613,6 +4646,7 @@
         if (!md) { setStatus("No transcript to copy.", "warn"); return; }
         try {
           await navigator.clipboard.writeText(md);
+          markExportDone("Copied");
           setStatus("Transcript copied to clipboard.", "ok");
         } catch (error) {
           setStatus(`Could not copy: ${error.message}`, "error");
@@ -4630,6 +4664,7 @@
         }
       });
       applyLayoutButtons();
+      document.fonts?.ready.then(placeLayoutThumb);
       populateTimezoneSelect();
 
       // offline demo store (declared before init so api() can reference it)
@@ -7798,6 +7833,26 @@
         }
       }
 
+      // the arrow turns for as long as the refresh runs, and always finishes the turn it is in
+      async function refreshFromToolbar() {
+        const turnMs = 700;
+        const spin = motionAllowed()
+          ? dom.refreshButton.querySelector("svg").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: turnMs, iterations: Infinity })
+          : null;
+        dom.refreshButton.classList.add("is-spinning");
+        try {
+          await refreshAll();
+        } finally {
+          const settle = () => dom.refreshButton.classList.remove("is-spinning");
+          if (spin) {
+            spin.onfinish = settle;
+            spin.effect.updateTiming({ iterations: Math.max(1, Math.ceil(Number(spin.currentTime || 0) / turnMs)) });
+          } else {
+            settle();
+          }
+        }
+      }
+
       async function loadGroups() {
         const payload = await api("/admin/api/session-groups");
         state.groups = payload.groups || [];
@@ -10827,6 +10882,22 @@
         if (open) dom.exportMenuList.querySelector("button:not(:disabled)")?.focus();
       }
 
+      // the button answers in place: a check and what happened, then it rolls up again
+      function markExportDone(label) {
+        window.clearTimeout(markExportDone.timer);
+        dom.exportMenuButton.classList.add("is-done");
+        dom.exportMenuLabel.textContent = label;
+        markExportDone.timer = window.setTimeout(() => {
+          dom.exportMenuButton.classList.remove("is-done");
+          // the old word stays until the label has rolled up
+          markExportDone.timer = window.setTimeout(() => { dom.exportMenuLabel.textContent = "Export"; }, 500);
+        }, 1400);
+      }
+
+      function motionAllowed() {
+        return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      }
+
       // ---------- session states: the chip, Change state, and the note card ----------
       function closedCheckSvg() {
         return '<svg class="closed-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="#0081bf"></circle><path d="M4.8 8.3l2.1 2.1 4.3-4.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
@@ -10884,20 +10955,16 @@
         const guarded = selectedThreadIsGuarded();
         const expiring = enabled && name === "expiring";
 
-        summaryDom.chip.hidden = !enabled;
+        summaryDom.chip.hidden = !expiring;
         summaryDom.stateButton.hidden = !enabled || expiring;
         summaryDom.stateChoices.hidden = !expiring;
         summaryDom.chip.parentElement.hidden = !enabled;
         if (!enabled || expiring) closeStateMenu();
-        if (enabled) {
-          const chip = STATE_CHIP[name];
+        if (expiring) {
           summaryDom.chip.dataset.state = name;
-          summaryDom.chip.replaceChildren();
-          if (chip.icon === "dot") summaryDom.chip.append(spanCls("chip-dot"));
-          else if (chip.icon) summaryDom.chip.append(stateIcon(chip.icon));
-          summaryDom.chip.append(document.createTextNode(expiring ? `EXPIRES IN ${daysUntil(current.changes_at)} D` : chip.label));
-          summaryDom.chip.title = current.read_only ? "Models can read this session but not add to it" : "";
+          summaryDom.chip.replaceChildren(stateIcon(STATE_CHIP.expiring.icon), document.createTextNode(`EXPIRES IN ${daysUntil(current.changes_at)} D`));
         }
+        if (enabled) renderStatePill(session.session_id, name, current);
         if (expiring) renderStateChoices();
         dom.stage.classList.toggle("is-closed", enabled && CLOSED_STATES.includes(name));
 
@@ -10956,6 +11023,32 @@
         summaryDom.copy.hidden = phase !== "written";
         summaryDom.editPrompt.hidden = working || state.editingNote;
         summaryDom.editPrompt.parentElement.hidden = summaryDom.editPrompt.hidden;
+      }
+
+      // the pill names the state and opens its menu; a change in the open session is acknowledged,
+      // switching to another session is not
+      function renderStatePill(sessionId, name, current) {
+        const pill = summaryDom.stateButton;
+        const chip = STATE_CHIP[name];
+        const sameSession = pill.dataset.session === sessionId;
+        const changed = sameSession && pill.dataset.state !== name;
+        if (!sameSession) pill.classList.remove("is-confirmed");
+        const widthBefore = summaryDom.stateName.offsetWidth;
+        pill.dataset.session = sessionId;
+        pill.dataset.state = name;
+        summaryDom.stateGlyph.replaceChildren();
+        if (chip.icon === "dot") summaryDom.stateGlyph.append(spanCls("chip-dot"));
+        else if (chip.icon) summaryDom.stateGlyph.append(stateIcon(chip.icon));
+        summaryDom.stateName.textContent = chip.label;
+        pill.setAttribute("aria-label", `State: ${chip.label.toLowerCase()}. Change state`);
+        pill.title = current.read_only ? "Models can read this session but not add to it" : "";
+        if (!changed) return;
+        pill.classList.remove("is-confirmed");
+        const widthAfter = summaryDom.stateName.offsetWidth; // also restarts the animation
+        pill.classList.add("is-confirmed");
+        if (widthBefore && widthAfter && motionAllowed()) {
+          summaryDom.stateName.animate([{ width: `${widthBefore}px` }, { width: `${widthAfter}px` }], { duration: 280, easing: "cubic-bezier(.3, .8, .3, 1)" });
+        }
       }
 
       // setBusy(false) enables every button, so the summary's locks are set again after it
@@ -11410,6 +11503,23 @@
           btn.classList.toggle("is-active", !state.rawVisible && btn.dataset.layout === state.layout);
         }
         dom.rawToggleButton.classList.toggle("is-active", state.rawVisible);
+        placeLayoutThumb();
+      }
+
+      // the labels are still unrolling when this runs, so the highlight's place is worked out from
+      // the settled layout: every view before the active one is a bare icon
+      function placeLayoutThumb() {
+        const buttons = [...dom.layoutSeg.querySelectorAll("button")];
+        const index = buttons.findIndex((btn) => btn.classList.contains("is-active"));
+        if (index < 0) return;
+        const iconWidth = 34, gap = 2, inset = 3, labelGap = 7;
+        const text = document.createRange();
+        text.selectNodeContents(buttons[index].querySelector(".seg-label > span"));
+        dom.layoutSeg.style.setProperty("--thumb-x", `${inset + index * (iconWidth + gap)}px`);
+        dom.layoutSeg.style.setProperty("--thumb-w", `${iconWidth + labelGap + text.getBoundingClientRect().width}px`);
+        if (dom.layoutSeg.classList.contains("has-thumb")) return;
+        void dom.layoutSeg.offsetWidth; // the first placement does not glide
+        dom.layoutSeg.classList.add("has-thumb");
       }
 
       async function saveTimezone(timezone) {
@@ -11842,6 +11952,7 @@
         link.click();
         link.remove();
         window.setTimeout(() => { URL.revokeObjectURL(url); }, 0);
+        markExportDone("Saved");
         setStatus("Conversation exported as HTML.", "ok");
       }
 
