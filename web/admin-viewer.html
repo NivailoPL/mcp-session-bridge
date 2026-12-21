@@ -592,26 +592,26 @@
 
     /* a closed session: its summary lies over the dimmed conversation until it is put away */
     .session-closed-chip {
-      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
-      height: 26px; margin-right: 12px; padding: 0 11px 0 8px;
+      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+      height: 22px; margin-right: 12px; padding: 0 9px 0 7px;
       border: 1px solid rgba(0, 129, 191, .75); border-radius: var(--r-pill);
       background: rgba(0, 129, 191, .2); color: #cfe3f2;
-      font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--t-label); font-weight: 500; letter-spacing: .12em;
+      font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; font-weight: 500; letter-spacing: .12em;
     }
     .session-closed-chip[hidden] { display: none; }
     .session-closed-chip[data-state="active"] { border-color: rgba(52, 211, 153, .6); background: rgba(52, 211, 153, .12); color: #c9f3e2; }
     .session-closed-chip[data-state="expiring"] { border-color: color-mix(in oklab, var(--expiring) 60%, transparent); background: color-mix(in oklab, var(--expiring) 14%, transparent); color: var(--expiring-ink); }
     .session-closed-chip[data-state="paused"] { border-color: rgba(122, 125, 240, .7); background: rgba(99, 102, 241, .18); color: #d5d6fb; }
     .session-closed-chip[data-state="expired"] { border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .05); color: var(--muted); }
-    .session-closed-chip svg { width: 13px; height: 13px; }
-    .session-closed-chip .chip-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ok); }
+    .session-closed-chip svg { width: 12px; height: 12px; }
+    .session-closed-chip .chip-dot { width: 7px; height: 7px; border-radius: var(--r-pill); background: var(--ok); }
     .session-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
     .session-state-line[hidden] { display: none; }
     .session-state-line .session-closed-chip { margin-right: 0; }
-    .session-state-wrap { position: relative; flex: 0 0 auto; }
-    .session-state-button { min-height: 26px; padding: 0 8px 0 10px; gap: 4px; border: 1px solid #a9c4dc; border-radius: var(--r-pill); background: #a9c4dc; color: #0b2233; font-size: var(--t-label); font-weight: 700; }
+    .session-state-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+    .session-state-button { min-height: 22px; padding: 0 7px 0 9px; gap: 3px; border: 1px solid #a9c4dc; border-radius: var(--r-pill); background: #a9c4dc; color: #0b2233; font-size: 10px; font-weight: 700; }
     .session-state-button:hover { background: #a9c4dc; filter: brightness(1.1); }
-    .session-state-button svg { width: 12px; height: 12px; }
+    .session-state-button svg { width: 11px; height: 11px; }
     .session-state-button[hidden], .session-state-menu[hidden] { display: none; }
     .session-state-menu {
       position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
@@ -627,7 +627,7 @@
     .note-editor-row { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); }
     .note-editor-row .spacer { flex: 1; }
     .note-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
-    .session-closed-chip .closed-check { width: 14px; height: 14px; }
+    .session-closed-chip .closed-check { width: 12px; height: 12px; }
     .closed-check { display: block; width: 13px; height: 13px; flex: 0 0 auto; }
     .session-meta-line.is-closed .closed-check { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
     /* Summary: its own card in the rail, frost like the summary itself; lit while the card is shown */
@@ -867,9 +867,10 @@
     .meta:empty { display: none; }
 
     /* token meter: one number on the left, who produced it on the right, two rows tall
-       so it never makes the header taller than the title beside it */
+       so it never makes the header taller than the title beside it. The width is fixed, not
+       fitted to the speakers, so switching sessions never moves it */
     .token-meter {
-      flex: 0 1 auto; min-width: 0; max-width: min(36rem, 50%);
+      flex: 0 0 auto; width: min(36rem, max(42%, 100% - 35.5rem)); min-width: 0;
       display: grid; grid-template-columns: auto minmax(0, 1fr);
       grid-template-areas: "head bar" "head legend";
       align-items: center; gap: 8px 14px; padding: 9px 14px;
@@ -878,7 +879,7 @@
       font-variant-numeric: tabular-nums;
     }
     .token-meter-head {
-      grid-area: head; display: grid; gap: 4px; align-content: center;
+      grid-area: head; display: grid; gap: 4px; align-content: center; min-width: 6.25rem;
       padding-right: 14px; border-right: 1px solid rgba(255, 255, 255, .07);
     }
     .token-meter-total { color: #fff; font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
@@ -1889,11 +1890,11 @@
     .chat.bubbles .message.is-user .msg-meta { justify-content: flex-end; align-items: center; padding-right: .2rem; }
     .chat.bubbles .message.is-model .msg-meta { align-items: center; }
     .chat.bubbles .message.is-model .msg-speaker { color: var(--m); }
-    .chat.bubbles .bubble { max-width: 100%; min-width: 0; overflow: hidden; padding: .8rem 1rem; border-radius: var(--r-card); border: 1px solid var(--stroke); background: var(--glass-2); }
+    .chat.bubbles .bubble { max-width: 100%; min-width: 0; overflow: hidden; padding: .8rem 1rem; border-radius: var(--r-card); border: 1px solid transparent; background: var(--glass-2); }
     /* model bubble: identity as material — a faint tint of the speaker color, no stripe */
     .chat.bubbles .message.is-model .bubble { border-top-left-radius: 5px; background: color-mix(in oklab, var(--m) 6%, rgba(255, 255, 255, .03)); }
     /* user bubble: flat accent, no gradient, no glow */
-    .chat.bubbles .message.is-user .bubble { border-top-right-radius: 5px; border-color: transparent; color: #fff; background: var(--accent); }
+    .chat.bubbles .message.is-user .bubble { border-top-right-radius: 5px; color: #fff; background: var(--accent); }
     .chat.bubbles .ex-actions { padding-left: 0; }
 
     .chat.thread { gap: 0; max-width: 58rem; }
@@ -2432,7 +2433,7 @@
       .main { padding: 0 8px 8px; }
       .topbar { flex-direction: column; align-items: stretch; padding: 20px 18px 0; }
       .session-hero { flex-wrap: wrap; }
-      .token-meter { width: 100%; max-width: none; }
+      .token-meter { width: 100%; }
       .top-actions { justify-content: flex-start; }
       #fileWorkspaceDialog, #fileViewerDialog { width: calc(100vw - 1rem); height: calc(100vh - 1rem); }
       #fileWorkspaceDialog { --fb-cols: 16px 36px minmax(0, 1fr) 3.6rem; }
