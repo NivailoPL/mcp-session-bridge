@@ -86,7 +86,7 @@ def test_managed_store_requires_explicit_migration(tmp_path: Path) -> None:
     assert store.schema_version() == CURRENT_SCHEMA_VERSION
 
 
-def test_managed_store_accepts_existing_schema_two_after_feature_removal(
+def test_managed_store_accepts_rows_of_earlier_versions(
     tmp_path: Path,
 ) -> None:
     db_path = tmp_path / "bridge.sqlite3"
@@ -99,7 +99,7 @@ def test_managed_store_accepts_existing_schema_two_after_feature_removal(
 
     managed = Store(db_path, allow_startup_migrations=False)
 
-    assert managed.schema_version() == 2
+    assert managed.schema_version() == CURRENT_SCHEMA_VERSION
 
 
 def test_migration_is_idempotent_and_preserves_data(tmp_path: Path) -> None:

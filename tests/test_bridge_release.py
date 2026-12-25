@@ -10,7 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app.storage import SCHEMA_VERSION, Store
+from app.schema_migrations import SCHEMA_VERSION
+from app.storage import Store
 import bridge_cli.release as release_module
 
 from bridge_cli.database import DatabaseManager

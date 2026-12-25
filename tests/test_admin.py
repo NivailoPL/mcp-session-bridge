@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
+from app.schema_migrations import SCHEMA_VERSION
 from app.search import SearchConfig
 from app.session_package import MASKED_MODEL_RESPONSE
 from app.storage import SESSION_GROUP_ICON_KEYS
@@ -2312,7 +2313,7 @@ def test_admin_operational_status_is_authenticated_and_secret_free(load_main, tm
     status = response.json()["status"]
     assert status["format_version"] == 1
     assert "schema_version" not in status
-    assert status["version"]["database_schema"] == 2
+    assert status["version"]["database_schema"] == SCHEMA_VERSION
     assert status["version"]["current"] == "0.4.0"
     assert status["version"]["label"] == "2026.8.2-beta"
     assert status["update"]["state"] == "available"

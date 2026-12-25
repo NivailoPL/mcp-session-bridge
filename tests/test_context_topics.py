@@ -6,6 +6,7 @@ import sqlite3
 from app.context_topics import library_topics, snapshot_topic
 from app.contexts import assemble_context, block_status_detail, build_redactor, snapshot_session
 from app.storage import Store
+from tests.legacy_database import mark_as_version_2
 from tests.test_topic_proposals import SESSIONS, ScriptedCodex, find_and_wait, first_map, lab, runtime_with  # noqa: F401
 
 
@@ -94,6 +95,7 @@ def test_old_context_block_table_is_rebuilt_once(tmp_path) -> None:
                 snapshot_at, created_at) VALUES ('ctx_old', 0, 'file', 'file:1', 'a.md', 'hello', 'h', 1, 1);
             """
         )
+    mark_as_version_2(path)
     store = Store(path)
     with sqlite3.connect(path) as conn:
         sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'context_blocks'").fetchone()[0]

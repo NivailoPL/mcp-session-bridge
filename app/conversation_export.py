@@ -16,7 +16,7 @@ from threading import Lock
 from typing import Any, Iterator
 from urllib.parse import quote
 
-from app.storage import SCHEMA_VERSION
+from app.schema_migrations import SCHEMA_VERSION
 
 
 EXPORT_FORMAT_VERSION = 2

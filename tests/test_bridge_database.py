@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from app.storage import SCHEMA_VERSION, Store
+from app.schema_migrations import SCHEMA_VERSION
+from app.storage import Store
 from bridge_cli.database import DatabaseManager
 from bridge_cli.layout import Layout
+from tests.legacy_database import create_august_database
 
 
 class Result:
@@ -112,6 +114,22 @@ def test_import_replaces_complete_database_and_preserves_source(tmp_path: Path) 
         ids = {row[0] for row in connection.execute("SELECT session_id FROM sessions")}
     assert ids == {"new-a", "new-b"}
     assert Path(result["backup"]).exists()
+
+
+def test_import_migrates_an_older_database_and_preserves_source(tmp_path: Path) -> None:
+    layout = Layout.for_root(tmp_path / "root")
+    create_database(layout.db_path, "old")
+    source = tmp_path / "august.sqlite3"
+    create_august_database(source)
+    before = source.read_bytes()
+    manager = DatabaseManager(layout, Runner(active=True))
+    assert manager.inspect(source).healthy
+
+    manager.import_replace(source)
+
+    assert source.read_bytes() == before
+    store = Store(layout.db_path, allow_startup_migrations=False)
+    assert len(store.list_exchanges("s1")) == 2
 
 
 def test_import_failure_restores_previous_database_and_service_state(tmp_path: Path) -> None:

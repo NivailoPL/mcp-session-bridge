@@ -49,6 +49,10 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 - The connector sign-in page now has the Bridge look and logo and works as a consent screen: it shows where access will be sent, marks a first-time address, and labels the name a harness gives itself as unverified. On a phone the logo shrinks to a header so the form is in view.
 - If the browser signed in to Bridge in the last 12 hours (admin login or an earlier connector sign-in), the connector page asks only Allow or Deny, without the password. Deny tells the harness access was refused.
 
+### Fixes and Tuning
+
+- Database changes are now numbered, and each one is applied completely or not at all. Bridge checks at startup that no table, column, index or trigger is missing and names what is, instead of failing later. The trial migration before a deploy now also covers the search tables, and `mcp-bridge status` reports a database that does not match this Bridge. The schema version is now 3, so earlier versions no longer open an upgraded database; `mcp-bridge rollback` still restores both together.
+
 ### Removed
 
 - Removed Lab and its experimental Graph workspace: the `/admin/lab` and `/admin/graph` pages, the `/admin/api/graph/*` API, the Graph background worker, Lab test runs, the Codex test chat (`/admin/api/codex/chat`) and the `BRIDGE_GRAPH_EXPERIMENTAL` switch. Codex App Server stays for chapters, topics and session titles. Existing `graph_*` tables are left untouched in old databases and are no longer created.

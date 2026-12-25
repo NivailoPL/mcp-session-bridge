@@ -4,7 +4,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from app.storage import SCHEMA_VERSION, Store
+from app.schema_migrations import SCHEMA_VERSION
+from app.storage import Store
 
 
 CURRENT_SCHEMA_VERSION = SCHEMA_VERSION

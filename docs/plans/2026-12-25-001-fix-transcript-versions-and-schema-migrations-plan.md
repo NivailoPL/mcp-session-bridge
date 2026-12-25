@@ -138,3 +138,4 @@ Each numbered item ends with a short report and a wait for the owner.
 ## Review log
 
 - 2026-12-25, Gemini Neon High: accept with changes. Adopted after checking: atomic baseline (B3), explicit comparison rules (B4), no table changes in `SearchService` (B6), `error_code`, restart limit and check order (A3), `status` mismatch, extra tests, corrected counts.
+- 2026-12-25, Part B implemented by Claude, waiting for Gemini's review. Two deviations. Tests that cut down a current database mark it as version 2 instead of starting from the August fixture: between August and December columns were added without a number, so such version 2 databases really existed. Creating one new database from several processes at once also failed on the switch to WAL, which ignores SQLite's lock timeout; the runner now waits for it.

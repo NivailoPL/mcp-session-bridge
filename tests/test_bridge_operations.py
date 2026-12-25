@@ -13,6 +13,7 @@ from bridge_cli.layout import Layout
 from bridge_cli.__main__ import _configure
 from bridge_cli.operations import StatusCollector
 from bridge_cli.version import BRIDGE_VERSION
+from tests.legacy_database import mark_as_version_2
 
 
 class RecordingRunner:
@@ -185,6 +186,12 @@ def test_status_collector_reports_managed_installation(tmp_path: Path) -> None:
     assert installation.state == "action_required"
     assert "Activate" in (installation.remediation or "")
     assert next(check for check in report.checks if check.id == "database").state == "pass"
+
+    mark_as_version_2(layout.db_path)
+    report = StatusCollector(layout, runner, probe_http=False).collect()
+    database = next(check for check in report.checks if check.id == "database")
+    assert database.state == "failed"
+    assert "mcp-bridge migrate" in database.message
 
 
 def test_status_collector_reports_deployed_checkout_revision(tmp_path: Path) -> None:

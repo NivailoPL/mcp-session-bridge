@@ -117,6 +117,22 @@ Apply migrations, the same work `mcp-bridge migrate` does:
 mcp-bridge database migrate
 ```
 
+This command makes a backup first; `mcp-bridge migrate --db PATH` does not. Each
+migration is applied completely or not at all.
+
+Every schema change has a number. Bridge starts only when the database has the
+number it needs and no table, column, index or trigger is missing; otherwise it
+stops and says what is wrong, and `mcp-bridge status` reports the same:
+
+- **An older number:** run the command above.
+- **A newer number:** the database was used by a newer Bridge. Install that
+  version, or restore a backup made by this one.
+- **The right number, but something is missing:** the database was changed outside
+  Bridge. Migrations do not repair it; restore a backup.
+
+An older Bridge does not start on a newer database. `mcp-bridge rollback` is not
+affected, because it restores the matching database too.
+
 Take a verified copy. The destination must not already exist, and the result is
 checked before the command reports success:
 

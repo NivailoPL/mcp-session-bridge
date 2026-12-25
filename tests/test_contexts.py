@@ -73,8 +73,7 @@ def test_context_validates_name_and_color(store) -> None:
         store.create_context("x" * 81)
 
 
-def test_tables_are_additive_and_keep_schema_version(store) -> None:
-    assert store.schema_version() == 2
+def test_context_tables_exist(store) -> None:
     with sqlite3.connect(store.db_path) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"contexts", "context_blocks"} <= tables
