@@ -924,3 +924,21 @@ def test_rollback_command_does_not_ask_when_there_is_nothing_to_roll_back(
         release_module.run_release_command(
             SimpleNamespace(command="rollback"), layout, RecordingRunner()
         )
+
+
+def test_rollback_refuses_a_different_target_after_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, runner, _ = _updated_installation(tmp_path)
+
+    def confirm_after_another_deploy(prompt: str) -> str:
+        receipt = json.loads(layout.operation_file.read_text(encoding="utf-8"))
+        receipt["version"] = "0.4.2"
+        atomic_write_json(layout.operation_file, receipt)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", confirm_after_another_deploy)
+    with pytest.raises(RuntimeError, match="Rollback target changed"):
+        release_module.run_release_command(SimpleNamespace(command="rollback"), layout, runner)
+    assert runner.calls == []
+    assert _has_session(layout.db_path, "after-update")

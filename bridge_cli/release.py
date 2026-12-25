@@ -251,9 +251,11 @@ class UpdateManager:
             raise RuntimeError("Rollback release or database backup is missing.")
         return receipt
 
-    def rollback(self) -> dict[str, Any]:
+    def rollback(self, *, expected_receipt: dict[str, Any] | None = None) -> dict[str, Any]:
         with self.operation_lock():
             receipt = self.rollback_receipt()
+            if expected_receipt is not None and receipt != expected_receipt:
+                raise RuntimeError("Rollback target changed during confirmation. Review it and try again.")
             previous_release = Path(str(receipt["previous_release"]))
             database_backup = Path(str(receipt["database_backup"]))
             current_installation = self._installation()
@@ -856,12 +858,13 @@ def _rollback_warning(receipt: dict[str, Any], layout: Layout) -> str:
 def run_release_command(args: Any, layout: Layout, runner: Runner) -> int:
     manager = UpdateManager(layout, runner)
     if args.command == "rollback":
-        print(_rollback_warning(manager.rollback_receipt(), layout))
+        receipt = manager.rollback_receipt()
+        print(_rollback_warning(receipt, layout))
         confirmation = input("Roll back the release and the database? [y/N]: ")
         if confirmation.strip().lower() != "y":
             print("Rollback cancelled.")
             return 0
-        result = manager.rollback()
+        result = manager.rollback(expected_receipt=receipt)
         print(f"PASS Rolled back to Bridge {result['version']}.")
         print(f"Database from before the rollback: {result['safety_backup']}")
         return 0
