@@ -1,9 +1,9 @@
 """Storage for the Topics workspace: map versions, runs, per-chapter results, journal.
 
-These tables are additive (older Bridges ignore them, so the schema stays at
-version 2) and nothing here is shown to models. Every run keeps its full input
-and every raw provider answer, so each step can be read back later in the
-admin, in a JSON export and with ``mcp-bridge topics``.
+These tables belong to schema version 3; change them only with a new step in
+app.schema_migrations. They are additive, and nothing here is shown to models. Every run
+keeps its full input and every raw provider answer, so each step can be read back later
+in the admin, in a JSON export and with ``mcp-bridge topics``.
 """
 
 from __future__ import annotations

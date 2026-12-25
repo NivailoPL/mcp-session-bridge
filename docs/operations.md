@@ -109,7 +109,7 @@ mcp-bridge database verify
 
 `inspect` reports size, session and exchange counts and schema version.
 `verify` runs an integrity check and exits non-zero when the database is
-unhealthy.
+unhealthy or Bridge would refuse to start on it.
 
 Apply migrations, the same work `mcp-bridge migrate` does:
 

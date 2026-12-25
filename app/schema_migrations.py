@@ -4,6 +4,8 @@ Every schema change, additive or not, is a new entry at the end of MIGRATIONS.
 Never edit a step that has shipped: databases that already ran it will not run it
 again. A step runs once, inside the runner's transaction, so it must not commit,
 begin or use executescript (which commits on its own); use run_script instead.
+Foreign keys are off while a step runs, so dropping a table to rebuild it does not
+delete the rows that point to it. A step that leaves new orphans is undone.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
@@ -564,9 +567,9 @@ def migrate(db_path: Path) -> None:
         sqlite3.connect(db_path, timeout=LOCK_TIMEOUT_SECONDS, isolation_level=None)
     ) as conn:
         _refuse_newer(schema_version(conn))
-        _use_wal(conn)
-        conn.execute("PRAGMA foreign_keys=ON")
-        _run_steps(conn)
+        if schema_version(conn) != SCHEMA_VERSION:
+            _use_wal(conn)
+            _run_steps(conn)
         require_current_schema(conn)
 
 
@@ -584,8 +587,8 @@ def _use_wal(conn: sqlite3.Connection) -> None:
 
 
 def _run_steps(conn: sqlite3.Connection) -> None:
-    if schema_version(conn) == SCHEMA_VERSION:
-        return
+    # Has no effect inside a transaction, so it must come before every BEGIN.
+    conn.execute("PRAGMA foreign_keys=OFF")
     for number, step in MIGRATIONS:
         conn.execute("BEGIN IMMEDIATE")
         try:
@@ -593,7 +596,9 @@ def _run_steps(conn: sqlite3.Connection) -> None:
             current = schema_version(conn)
             _refuse_newer(current)
             if (current or 0) < number:
+                orphans = _count_orphans(conn)
                 step(conn)
+                _refuse_new_orphans(orphans, _count_orphans(conn))
                 conn.execute(
                     "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                     (number, int(time.time())),
@@ -604,6 +609,19 @@ def _run_steps(conn: sqlite3.Connection) -> None:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
+
+
+def _count_orphans(conn: sqlite3.Connection) -> Counter[tuple[str, str]]:
+    """Rows that point to a missing row, by (table, table they point to)."""
+    return Counter((row[0], row[2]) for row in conn.execute("PRAGMA foreign_key_check"))
+
+
+def _refuse_new_orphans(before: Counter[tuple[str, str]], after: Counter[tuple[str, str]]) -> None:
+    # Orphans that were already there are not this step's doing and must not block an upgrade.
+    new = after - before
+    if new:
+        details = ", ".join(f"{count} in {table} (to {parent})" for (table, parent), count in sorted(new.items()))
+        raise RuntimeError(f"Migration would leave rows without the row they belong to: {details}")
 
 
 def _refuse_newer(version: int | None) -> None:
@@ -631,14 +649,18 @@ def require_current_schema(conn: sqlite3.Connection) -> None:
         )
 
 
+# A key column is (name, descending, collation).
+IndexDefinition = tuple[str, tuple[tuple[str | None, int, str], ...], bool, str]
+
+
 @dataclass(frozen=True)
 class Structure:
     """What the code relies on. Types and defaults are left out on purpose: a column added
     to an old table may differ there from the same column in a new database."""
 
     columns: frozenset[tuple[str, str]]
-    # name -> (table, columns, unique, WHERE clause of a partial index)
-    indexes: dict[str, tuple[str, tuple[str | None, ...], bool, str]]
+    # name -> (table, key columns, unique, WHERE clause of a partial index)
+    indexes: dict[str, IndexDefinition]
     triggers: frozenset[tuple[str, str]]
 
     def missing_from(self, actual: Structure) -> list[str]:
@@ -663,7 +685,7 @@ class Structure:
 
 def read_structure(conn: sqlite3.Connection) -> Structure:
     columns: set[tuple[str, str]] = set()
-    indexes: dict[str, tuple[str, tuple[str | None, ...], bool, str]] = {}
+    indexes: dict[str, IndexDefinition] = {}
     triggers: set[tuple[str, str]] = set()
     unique = {}
     for kind, name, table, sql in conn.execute(
@@ -671,14 +693,15 @@ def read_structure(conn: sqlite3.Connection) -> Structure:
     ).fetchall():
         if name.startswith(_INTERNAL_PREFIXES):
             continue
+        quoted = '"' + name.replace('"', '""') + '"'
         if kind == "table":
-            columns.update((name, row[1]) for row in conn.execute(f'PRAGMA table_info("{name}")'))
-            unique.update({row[1]: bool(row[2]) for row in conn.execute(f'PRAGMA index_list("{name}")')})
+            columns.update((name, row[1]) for row in conn.execute(f"PRAGMA table_info({quoted})"))
+            unique.update({row[1]: bool(row[2]) for row in conn.execute(f"PRAGMA index_list({quoted})")})
         elif kind == "index":
             where = re.search(r"\bwhere\b(.*)", sql, flags=re.IGNORECASE | re.DOTALL)
             indexes[name] = (
                 table,
-                tuple(row[2] for row in conn.execute(f'PRAGMA index_info("{name}")')),
+                tuple(row[2:5] for row in conn.execute(f"PRAGMA index_xinfo({quoted})") if row[5]),
                 unique[name],
                 " ".join(where[1].lower().split()) if where else "",
             )

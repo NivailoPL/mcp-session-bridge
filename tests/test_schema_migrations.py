@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import re
@@ -393,3 +394,107 @@ def test_run_script_handles_triggers_and_rejects_leftovers() -> None:
             run_script(conn, "CREATE TABLE u (id INTEGER)")
         conn.execute("ROLLBACK")
         assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone() == (0,)
+
+
+# ---------- review findings ----------
+
+
+def rebuild_sessions(conn: sqlite3.Connection, *, lose_rows: bool = False) -> None:
+    """The usual way to change a table SQLite cannot alter: copy, drop, rename."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'sessions'").fetchone()[0]
+    triggers = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'sessions'"
+    ).fetchall()
+    conn.execute(sql.replace("sessions", "sessions_rebuilt", 1))
+    if not lose_rows:
+        conn.execute("INSERT INTO sessions_rebuilt SELECT * FROM sessions")
+    conn.execute("DROP TABLE sessions")
+    conn.execute("ALTER TABLE sessions_rebuilt RENAME TO sessions")
+    for (trigger,) in triggers:
+        conn.execute(trigger)
+
+
+def test_a_later_step_can_rebuild_a_table_without_deleting_its_children(tmp_path: Path, with_migrations) -> None:
+    db = tmp_path / "bridge.sqlite3"
+    create_august_database(db)
+
+    with_migrations(*MIGRATIONS, (4, rebuild_sessions))
+    migrate_database(db)
+
+    assert rows(db, "SELECT session_id FROM sessions") == [("s1",)]
+    assert rows(db, "SELECT exchange_id, session_id FROM exchanges ORDER BY exchange_id") == [(1, "s1"), (2, "s1")]
+    assert rows(db, "SELECT filename FROM session_files") == [("notes.md",)]
+
+
+def test_a_step_that_orphans_rows_is_undone(tmp_path: Path, with_migrations) -> None:
+    db = tmp_path / "bridge.sqlite3"
+    create_august_database(db)
+    migrate_database(db)
+    before = dump(db)
+
+    with_migrations(*MIGRATIONS, (4, lambda conn: rebuild_sessions(conn, lose_rows=True)))
+    with pytest.raises(RuntimeError, match="exchanges.*sessions"):
+        migrate_database(db)
+
+    assert dump(db) == before
+
+
+def test_orphans_that_were_already_there_do_not_block_a_migration(tmp_path: Path) -> None:
+    db = tmp_path / "bridge.sqlite3"
+    create_august_database(db)
+    run_sql(db, "UPDATE exchanges SET session_id = 'long-gone' WHERE exchange_id = 2;")
+
+    assert migrate_database(db)["schema_version"] == SCHEMA_VERSION
+
+
+def test_migration_leaves_no_open_connection_behind(tmp_path: Path) -> None:
+    # mcp-bridge migrates as root; a leftover -wal file would belong to root, not to the service.
+    db = tmp_path / "bridge.sqlite3"
+    gc.disable()
+    try:
+        migrate_database(db)
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["bridge.sqlite3"]
+    finally:
+        gc.enable()
+
+
+def test_refused_database_file_is_not_touched(tmp_path: Path) -> None:
+    db = tmp_path / "bridge.sqlite3"
+    migrate_database(db)
+    run_sql(db, "PRAGMA journal_mode = DELETE; DROP TABLE file_labels;")
+    before = db.read_bytes()
+
+    with pytest.raises(RuntimeError, match="table file_labels"):
+        migrate_database(db)
+
+    assert db.read_bytes() == before
+
+
+def test_check_sees_collation_and_order_and_accepts_quoted_names(tmp_path: Path) -> None:
+    db = tmp_path / "bridge.sqlite3"
+    migrate_database(db)
+    run_sql(db, 'CREATE TABLE "odd ""name" (id INTEGER); CREATE INDEX "odd ""index" ON "odd ""name"(id);')
+    Store(db, allow_startup_migrations=False)
+
+    run_sql(
+        db,
+        "DROP INDEX idx_file_labels_group_name; "
+        "CREATE UNIQUE INDEX idx_file_labels_group_name ON file_labels(group_id, name);",
+    )
+    with pytest.raises(RuntimeError, match="index idx_file_labels_group_name"):
+        Store(db, allow_startup_migrations=False)
+
+
+def test_verify_agrees_with_startup_but_backup_still_takes_an_old_database(tmp_path: Path) -> None:
+    layout = Layout.for_root(tmp_path / "root")
+    layout.db_path.parent.mkdir(parents=True)
+    create_august_database(layout.db_path)
+    manager = DatabaseManager(layout, None)
+
+    with pytest.raises(RuntimeError, match="mcp-bridge migrate"):
+        manager.verify(writable=False)
+    assert not layout.database_status_file.exists()
+    manager.backup(tmp_path / "copy.sqlite3")
+
+    migrate_database(layout.db_path)
+    assert manager.verify(writable=False)["database"]["healthy"]

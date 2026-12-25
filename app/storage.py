@@ -343,7 +343,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             ) from exc
 
     def schema_version(self) -> int | None:
-        with sqlite3.connect(self.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
             return schema_version(conn)
 
     def register_client(self, record: ClientRecord) -> None:

@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -117,7 +118,7 @@ class StatusCollector:
                 "Run mcp-bridge setup.",
             )
         try:
-            with sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True)) as conn:
                 result = conn.execute("PRAGMA quick_check").fetchone()
                 if result is None or result[0] != "ok":
                     return CheckResult("database", "Database", "failed", "SQLite quick_check failed.")
@@ -134,7 +135,7 @@ class StatusCollector:
         if not self.layout.db_path.exists():
             return None
         try:
-            with sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True)) as conn:
                 row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
                 return row[0] if row else None
         except sqlite3.Error:
