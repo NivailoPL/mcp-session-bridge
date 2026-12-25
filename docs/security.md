@@ -130,6 +130,12 @@ The admin UI can edit, soft-delete, and restore transcript exchanges. Mutations 
 
 Deleted exchanges remain in SQLite with `deleted_at` and `deleted_reason`, but active transcript reads skip them.
 
+### Masked responses in search
+
+Masking a response removes its indexed passages immediately. If external search is enabled for that group, the next index build and reranking requests can still include the session title and the user question. The owner can still find the original answer in local keyword search. Unmasking makes the response eligible for external search again.
+
+Changing a mask interrupts an in-progress index build. The next update uses the new visibility settings. Masking cannot retract data already sent to a provider, including requests in flight.
+
 ## Markdown Conversation Exports
 
 Markdown archives are deliberately written only to the VPS under `/var/lib/mcp-session-bridge/exports` by default. The Admin UI has one authenticated, CSRF-protected trigger with no path or file input; it returns only result metadata and the server path. There is no HTTP route for listing, reading, or downloading an export.
