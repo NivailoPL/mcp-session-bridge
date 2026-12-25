@@ -601,3 +601,33 @@ def test_mcp_tool_schema_and_client_instructions_document_optional_request_id(lo
     for text in (model_instructions, prompt_template):
         assert "`request_id`" in text
         assert "conflict" in text.lower()
+
+
+def test_retry_after_owner_edit_matches_original_request_without_reverting_edit(load_main):
+    main = load_main()
+    main.store.create_session("s1", "Edited")
+    original = ("s1", "Claude", "Q", "Initial answer")
+    first = main.save_exchange(*original, request_id="turn")
+    exchange_id = first["exchange_id"]
+    main.store.mask_exchange_response(exchange_id)
+    main.store.update_exchange(exchange_id, assistant_response="Correction")
+    edited = main.store.update_exchange(exchange_id, assistant_response="Final")
+    replay = main.save_exchange(*original, request_id="turn")
+    assert replay == {**first, "deduplicated": True}
+    with pytest.raises(ExchangeConflictError):
+        main.save_exchange("s1", "Claude", "Q", "Final", request_id="turn")
+    assert main.store.list_exchanges("s1") == [edited]
+
+
+def test_broken_display_formatter_does_not_turn_commit_into_failure(load_main, monkeypatch):
+    main = load_main()
+    main.store.create_session("s1", "Formatting")
+
+    def fail(*args, **kwargs):
+        raise ValueError("formatter unavailable")
+
+    monkeypatch.setattr(main, "format_response_timestamp", fail)
+    result = main.save_exchange("s1", "Claude", "Q", "A")
+    assert result["ok"] and result["assistant_created_at_display"]
+    assert result["assistant_created_at_timezone"] == "UTC"
+    assert len(main.store.list_exchanges("s1")) == 1

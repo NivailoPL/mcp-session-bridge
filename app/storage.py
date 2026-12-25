@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -402,7 +402,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             and bool(index_meta[4])  # partial
             and index_columns == ["session_id", "request_id"]
             and re.search(
-                r"\bwhere\s+request_id\s+is\s+not\s+null\b",
+                r"\bwhere\s+request_id\s+is\s+not\s+null\s*;?\s*$",
                 index_sql,
                 flags=re.IGNORECASE,
             )
@@ -3525,10 +3525,10 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
         request_id: str | None = None,
     ) -> SaveExchangeResult:
         resolved_request_id = _normalize_exchange_request_id(request_id)
-        now = int(time.time())
-        response_created_at = assistant_created_at or now
         with self._lock, contextlib.closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            response_created_at = assistant_created_at or now
             row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
             if not row:
                 raise ValueError(f"Unknown session_id: {session_id}")
@@ -3540,7 +3540,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 if existing is not None:
                     return SaveExchangeResult(
                         exchange=_match_existing_exchange(
-                            existing,
+                            conn, existing,
                             session_id=session_id,
                             model_name=model_name,
                             user_message=user_message,
@@ -3552,61 +3552,34 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             closed = self._read_only_error_in_tx(conn, session_id, now=now)
             if closed:
                 raise ValueError(closed)
-            try:
-                cursor = conn.execute(
-                    """
-                    INSERT INTO exchanges (
-                        session_id, model_name, user_message, assistant_response,
-                        assistant_created_at, created_at, request_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        session_id,
-                        model_name,
-                        user_message,
-                        assistant_response,
-                        response_created_at,
-                        now,
-                        resolved_request_id,
-                    ),
-                )
-            except sqlite3.IntegrityError:
-                if resolved_request_id is not None:
-                    existing = conn.execute(
-                        "SELECT * FROM exchanges WHERE session_id = ? AND request_id = ?",
-                        (session_id, resolved_request_id),
-                    ).fetchone()
-                    if existing is not None:
-                        return SaveExchangeResult(
-                            exchange=_match_existing_exchange(
-                                existing,
-                                session_id=session_id,
-                                model_name=model_name,
-                                user_message=user_message,
-                                assistant_response=assistant_response,
-                                request_id=resolved_request_id,
-                            ),
-                            created=False,
-                        )
-                raise
-            clear_paused = row["state"] == PAUSED
-            if row["title_is_auto"] and self._exchange_count(conn, session_id, include_deleted=False) == 1:
-                if clear_paused:
-                    conn.execute(
-                        "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', "
-                        "state = NULL, state_set_at = NULL, updated_at = ? WHERE session_id = ?",
-                        (_derive_title(user_message), now, session_id),
-                    )
-                else:
-                    conn.execute(
-                        "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', updated_at = ? "
-                        "WHERE session_id = ?",
-                        (_derive_title(user_message), now, session_id),
-                    )
-            elif clear_paused:
+            # BEGIN IMMEDIATE serializes the lookup and insert across Store instances.
+            cursor = conn.execute(
+                """
+                INSERT INTO exchanges (
+                    session_id, model_name, user_message, assistant_response,
+                    assistant_created_at, created_at, request_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    model_name,
+                    user_message,
+                    assistant_response,
+                    response_created_at,
+                    now,
+                    resolved_request_id,
+                ),
+            )
+            if row["state"] == PAUSED:
                 conn.execute(
-                    "UPDATE sessions SET state = NULL, state_set_at = NULL, updated_at = ? WHERE session_id = ?",
-                    (now, session_id),
+                    "UPDATE sessions SET state = NULL, state_set_at = NULL WHERE session_id = ?",
+                    (session_id,),
+                )
+            if row["title_is_auto"] and self._exchange_count(conn, session_id, include_deleted=False) == 1:
+                conn.execute(
+                    "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', updated_at = ? "
+                    "WHERE session_id = ?",
+                    (_derive_title(user_message), now, session_id),
                 )
             else:
                 conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?", (now, session_id))
@@ -4002,6 +3975,7 @@ def _normalize_exchange_request_id(value: str | None) -> str | None:
 
 
 def _match_existing_exchange(
+    conn: sqlite3.Connection,
     existing: sqlite3.Row,
     *,
     session_id: str,
@@ -4010,16 +3984,30 @@ def _match_existing_exchange(
     assistant_response: str,
     request_id: str,
 ) -> ExchangeRecord:
+    # The key identifies the original request, even after an owner correction.
+    # The first edit already records its input in the same transaction.
+    original = existing
+    if existing["edited_at"] is not None:
+        event = conn.execute(
+            "SELECT before_json FROM exchange_admin_events "
+            "WHERE exchange_id = ? AND action = 'edit' ORDER BY event_id LIMIT 1",
+            (existing["exchange_id"],),
+        ).fetchone()
+        if event is not None:
+            original = json.loads(event["before_json"])
     if (
-        existing["model_name"] != model_name
-        or existing["user_message"] != user_message
-        or existing["assistant_response"] != assistant_response
+        original["model_name"] != model_name
+        or original["user_message"] != user_message
+        or original["assistant_response"] != assistant_response
     ):
         raise ExchangeConflictError(
             f"Conflict: request_id {request_id!r} was already used in session {session_id} "
             "with different content"
         )
-    return _exchange_from_row(existing)
+    return replace(
+        _exchange_from_row(existing), model_name=model_name,
+        user_message=user_message, assistant_response=assistant_response,
+    )
 
 
 def _exchange_from_row(row: sqlite3.Row) -> ExchangeRecord:

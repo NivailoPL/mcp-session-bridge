@@ -76,9 +76,9 @@ SERVER_INSTRUCTIONS = (
     "MCP Session Bridge shares model transcripts. Sessions are unlisted: without a "
     "session_id, ask the user or create one; never enumerate or guess. With a session_id, "
     "call get_session_overview, then get_last_speaker; fetch every get_session_transcript_chunk "
-    "unless you wrote and still hold the last turn. Always save_exchange the full user "
+    "unless you wrote and still hold the last turn. Before answering, always save_exchange the full user "
     "message and response (reuse request_id on retries). Use list_session_groups before "
-    "create_session. Read ctx_ get_context chunks as source."
+    "create_session. Read all ctx_ get_context chunks as source."
 )
 
 settings = load_settings()
@@ -1793,10 +1793,7 @@ def save_exchange(
     except Exception:
         logger.exception("Post-commit display timezone formatting failed for %s", exchange.session_id)
         display_timezone = DEFAULT_DISPLAY_TIMEZONE_NAME
-        assistant_created_at_display = format_response_timestamp(
-            exchange.assistant_created_at,
-            timezone_name=display_timezone,
-        )
+        assistant_created_at_display = datetime.fromtimestamp(exchange.assistant_created_at, UTC).isoformat()
     payload: dict[str, Any] = {
         "ok": True,
         "exchange_id": exchange.exchange_id,
