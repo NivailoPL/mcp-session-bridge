@@ -235,26 +235,37 @@ class UpdateManager:
             )
             return result
 
+    def rollback_receipt(self) -> dict[str, Any]:
+        """Return the update or deploy receipt a rollback would undo."""
+        receipt = read_json(self.layout.operation_file)
+        if (
+            not receipt
+            or receipt.get("operation") not in {"update", "deploy"}
+            or receipt.get("state") != "complete"
+        ):
+            raise RuntimeError("No completed update or deploy receipt is available for rollback.")
+        if (
+            not Path(str(receipt["previous_release"])).exists()
+            or not Path(str(receipt["database_backup"])).exists()
+        ):
+            raise RuntimeError("Rollback release or database backup is missing.")
+        return receipt
+
     def rollback(self) -> dict[str, Any]:
         with self.operation_lock():
-            receipt = read_json(self.layout.operation_file)
-            if (
-                not receipt
-                or receipt.get("operation") not in {"update", "deploy"}
-                or receipt.get("state") != "complete"
-            ):
-                raise RuntimeError("No completed update or deploy receipt is available for rollback.")
+            receipt = self.rollback_receipt()
             previous_release = Path(str(receipt["previous_release"]))
             database_backup = Path(str(receipt["database_backup"]))
-            if not previous_release.exists() or not database_backup.exists():
-                raise RuntimeError("Rollback release or database backup is missing.")
             current_installation = self._installation()
             current_release = self.layout.current_link.resolve()
             safety_dir = self._new_backup_dir("rollback-safety")
-            current_database_backup = safety_dir / "bridge.sqlite3"
-            sqlite_backup(self.layout.db_path, current_database_backup)
-            self.runner.run("systemctl", "stop", "mcp-session-bridge.service")
+            safety_backup = safety_dir / "bridge.sqlite3"
+            safety_backup_ready = False
             try:
+                # Stop first: a write accepted after the copy would be lost for good.
+                self.runner.run("systemctl", "stop", "mcp-session-bridge.service")
+                sqlite_backup(self.layout.db_path, safety_backup)
+                safety_backup_ready = True
                 switch_release(self.layout.current_link, previous_release, temporary_name=".current-update")
                 self._restore_database(database_backup)
                 self.runner.run("systemctl", "start", "mcp-session-bridge.service")
@@ -281,20 +292,75 @@ class UpdateManager:
                     "previous_version": receipt["version"],
                     "version": receipt["previous_version"],
                     "database_backup": str(database_backup),
+                    "safety_backup": str(safety_backup),
                     "codex_runtime": codex_runtime,
                     "finished_at": int(time.time()),
                 }
                 atomic_write_json(self.layout.operation_file, rollback_receipt)
-            except Exception as exc:
-                self.runner.run("systemctl", "stop", "mcp-session-bridge.service", check=False)
-                switch_release(self.layout.current_link, current_release, temporary_name=".current-update")
-                self._restore_database(current_database_backup)
-                self.runner.run("systemctl", "start", "mcp-session-bridge.service", check=False)
-                atomic_write_json(self.layout.installation_file, current_installation)
-                raise RuntimeError(
-                    f"Rollback failed; the current release and database were restored: {exc}"
+            except BaseException as exc:  # Ctrl+C must not leave the service stopped either.
+                if not safety_backup_ready:
+                    raise self._cancel_rollback(safety_dir, exc) from exc
+                raise self._undo_rollback(
+                    current_release, current_installation, safety_backup, exc
                 ) from exc
             return {"ok": True, **rollback_receipt}
+
+    def _cancel_rollback(self, safety_dir: Path, cause: BaseException) -> RuntimeError:
+        """Resume the service on the untouched database after a failed stop or copy."""
+        start_error = self._start_service()
+        # Nothing here is trustworthy: the copy is missing or incomplete.
+        shutil.rmtree(safety_dir, ignore_errors=True)
+        message = (
+            "Rollback did not start; the current release and database were not changed: "
+            f"{_describe_error(cause)}"
+        )
+        if start_error:
+            message += f". The service could not be restarted: {start_error}"
+        return RuntimeError(message)
+
+    def _undo_rollback(
+        self,
+        current_release: Path,
+        current_installation: dict[str, Any],
+        safety_backup: Path,
+        cause: BaseException,
+    ) -> RuntimeError:
+        """Put back the release and database that were live before the rollback."""
+        try:
+            # Never replace the database under a service that is still running.
+            self.runner.run("systemctl", "stop", "mcp-session-bridge.service")
+            switch_release(self.layout.current_link, current_release, temporary_name=".current-update")
+            self._restore_database(safety_backup)
+        except Exception as restore_exc:
+            return RuntimeError(
+                f"Rollback failed ({_describe_error(cause)}) and the automatic restore also failed "
+                f"({_describe_error(restore_exc)}). Bridge may be stopped or still on the older release. "
+                f"The database from before the rollback is saved at {safety_backup}"
+            )
+        message = (
+            "Rollback failed; the current release and database were restored: "
+            f"{_describe_error(cause)}. Safety copy: {safety_backup}"
+        )
+        start_error = self._start_service()
+        if start_error:
+            message += f". The service could not be restarted: {start_error}"
+        try:
+            atomic_write_json(self.layout.installation_file, current_installation)
+        except Exception as metadata_exc:
+            message += f". Installation metadata was not restored: {_describe_error(metadata_exc)}"
+        return RuntimeError(message)
+
+    def _start_service(self) -> str | None:
+        """Start the service without raising; return the error when it did not start."""
+        try:
+            started = self.runner.run(
+                "systemctl", "start", "mcp-session-bridge.service", check=False
+            )
+        except Exception as exc:
+            return _describe_error(exc)
+        if started.returncode != 0:
+            return started.stderr.strip() or f"exit status {started.returncode}"
+        return None
 
     def _activate_prepared_release(
         self,
@@ -764,15 +830,40 @@ def _restore_optional_field(target: dict[str, Any], key: str, value: Any) -> Non
         target[key] = value
 
 
+def _describe_error(exc: BaseException) -> str:
+    """Prefer what the command printed; interrupts carry no message at all."""
+    return str(getattr(exc, "stderr", None) or "").strip() or str(exc) or type(exc).__name__
+
+
+def _rollback_warning(receipt: dict[str, Any], layout: Layout) -> str:
+    backup = Path(str(receipt["database_backup"]))
+    taken = datetime.fromtimestamp(backup.stat().st_mtime, UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return "\n".join(
+        (
+            "WARNING: rollback replaces the database, not only the code.",
+            f"  Release:  {layout.current_link.resolve().name} -> "
+            f"{Path(str(receipt['previous_release'])).name}",
+            f"  Database: back to the copy taken {taken}",
+            f"            {backup}",
+            "Everything saved in Bridge after that copy (sessions, exchanges, files, settings)",
+            "will disappear from it.",
+            "The current database is copied first, to a new directory ending in -rollback-safety",
+            f"under {layout.backup_root}. The exact path is printed when the rollback finishes.",
+        )
+    )
+
+
 def run_release_command(args: Any, layout: Layout, runner: Runner) -> int:
     manager = UpdateManager(layout, runner)
     if args.command == "rollback":
-        confirmation = input("Rollback to the release and database before the last update? [y/N]: ")
+        print(_rollback_warning(manager.rollback_receipt(), layout))
+        confirmation = input("Roll back the release and the database? [y/N]: ")
         if confirmation.strip().lower() != "y":
             print("Rollback cancelled.")
             return 0
         result = manager.rollback()
         print(f"PASS Rolled back to Bridge {result['version']}.")
+        print(f"Database from before the rollback: {result['safety_backup']}")
         return 0
 
     status = manager.check(force=True)
