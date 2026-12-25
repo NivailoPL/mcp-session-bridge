@@ -74,12 +74,11 @@ from app.tool_output import configured_tool_output_mode, large_tool_structured_o
 
 SERVER_INSTRUCTIONS = (
     "MCP Session Bridge shares model transcripts. Sessions are unlisted: without a "
-    "session_id, ask the user or create one; never enumerate or guess them. With a session_id, "
+    "session_id, ask the user or create one; never enumerate or guess. With a session_id, "
     "call get_session_overview, then get_last_speaker; fetch every get_session_transcript_chunk "
-    "before answering unless you wrote and still hold the last turn. Always "
-    "save_exchange the full user message and response before answering. Use "
-    "list_session_groups before create_session. For a ctx_ id, read all get_context chunks as "
-    "source material."
+    "unless you wrote and still hold the last turn. Always save_exchange the full user "
+    "message and response (reuse request_id on retries). Use list_session_groups before "
+    "create_session. Read ctx_ get_context chunks as source."
 )
 
 settings = load_settings()
@@ -1768,23 +1767,37 @@ def save_exchange(
     model_name: str,
     user_message: str,
     assistant_response: str,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
-    """Save one full user/model exchange in the shared session transcript."""
-    closed = _read_only_error(session_id)
-    if closed:
-        raise ValueError(closed)
-    exchange = store.save_exchange(
+    """Save one full user/model exchange in the shared session transcript. Pass an optional per-turn request_id and reuse it on retries to return the original exchange_id without duplicates; reusing a request_id with different content fails as a conflict."""
+    saved = store.save_exchange_with_status(
         session_id=session_id,
         model_name=model_name.strip() or "Unknown model",
         user_message=user_message.strip(),
         assistant_response=assistant_response.strip(),
+        request_id=request_id,
     )
-    # Automatic naming runs in the background; the tool answers without waiting for it.
-    admin.titles.notify_exchange_saved(exchange.session_id)
-    # A new exchange in a Paused session makes it Active again.
-    admin.states.exchange_saved(exchange.session_id)
-    display_timezone = _display_timezone_name()
-    return {
+    exchange = saved.exchange
+    if saved.created:
+        # Automatic naming runs in the background; never let a post-commit error fail a saved exchange.
+        try:
+            admin.titles.notify_exchange_saved(exchange.session_id)
+        except Exception:
+            logger.exception("Post-commit title notification failed for %s", exchange.session_id)
+    try:
+        display_timezone = _display_timezone_name()
+        assistant_created_at_display = format_response_timestamp(
+            exchange.assistant_created_at,
+            timezone_name=display_timezone,
+        )
+    except Exception:
+        logger.exception("Post-commit display timezone formatting failed for %s", exchange.session_id)
+        display_timezone = DEFAULT_DISPLAY_TIMEZONE_NAME
+        assistant_created_at_display = format_response_timestamp(
+            exchange.assistant_created_at,
+            timezone_name=display_timezone,
+        )
+    payload: dict[str, Any] = {
         "ok": True,
         "exchange_id": exchange.exchange_id,
         "session_id": exchange.session_id,
@@ -1792,13 +1805,14 @@ def save_exchange(
         "user_message_chars": len(exchange.user_message),
         "assistant_response_chars": len(exchange.assistant_response),
         "assistant_created_at": exchange.assistant_created_at,
-        "assistant_created_at_display": format_response_timestamp(
-            exchange.assistant_created_at,
-            timezone_name=display_timezone,
-        ),
+        "assistant_created_at_display": assistant_created_at_display,
         "assistant_created_at_timezone": display_timezone,
         "created_at": exchange.created_at,
+        "deduplicated": not saved.created,
     }
+    if exchange.request_id is not None:
+        payload["request_id"] = exchange.request_id
+    return payload
 
 
 @mcp.tool()

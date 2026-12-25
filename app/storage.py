@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -14,7 +15,16 @@ from typing import Any
 
 from app.anchor_store import ANCHOR_LATER_COLUMNS, ANCHOR_SCHEMA_SQL, AnchorStoreMixin
 from app.topic_store import TOPIC_LATER_COLUMNS, TOPIC_SCHEMA_SQL, TopicStoreMixin
-from app.session_states import NOTES_SCHEMA_SQL
+from app.session_states import (
+    LEGACY_SETTINGS_KEY,
+    NOTES_SCHEMA_SQL,
+    PAUSED,
+    SETTINGS_KEY,
+    is_read_only,
+    read_only_message,
+    read_settings,
+    session_state,
+)
 from app.image_files import ValidatedImage
 
 from app.time_format import format_timestamp_iso
@@ -117,10 +127,16 @@ CONTEXT_BLOCK_COLUMNS = (
 )
 CONTEXT_SOURCE_TYPES = ("session", "file", "topic")
 FILE_PREVIEW_CHARS = 600
+EXCHANGE_REQUEST_ID_INDEX = "idx_exchanges_session_request_id"
+MAX_EXCHANGE_REQUEST_ID_CHARS = 128
 
 
 class SessionFileConflictError(ValueError):
     """Raised when a guarded file edit targets content that has changed."""
+
+
+class ExchangeConflictError(ValueError):
+    """Raised when save_exchange reuses a request_id with different content."""
 
 
 class PdfStorageQuotaError(ValueError):
@@ -217,6 +233,13 @@ class ExchangeRecord:
     deleted_at: int | None = None
     deleted_reason: str | None = None
     edited_at: int | None = None
+    request_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SaveExchangeResult:
+    exchange: ExchangeRecord
+    created: bool
 
 
 @dataclass(frozen=True)
@@ -323,7 +346,9 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                 "Database is not initialized. Run mcp-bridge migrate before starting Bridge."
             )
         try:
-            with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
+            with contextlib.closing(
+                sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+            ) as conn:
                 table = conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
                 ).fetchone()
@@ -332,6 +357,30 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     if table
                     else None
                 )
+                exchange_columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(exchanges)")
+                }
+                index_row = conn.execute(
+                    "SELECT sql FROM sqlite_master "
+                    "WHERE type='index' AND tbl_name='exchanges' AND name=?",
+                    (EXCHANGE_REQUEST_ID_INDEX,),
+                ).fetchone()
+                index_meta = None
+                for row in conn.execute("PRAGMA index_list(exchanges)"):
+                    if row[1] == EXCHANGE_REQUEST_ID_INDEX:
+                        index_meta = row
+                        break
+                index_columns = (
+                    [
+                        row[2]
+                        for row in sorted(
+                            conn.execute(f"PRAGMA index_info('{EXCHANGE_REQUEST_ID_INDEX}')"),
+                            key=lambda item: item[0],
+                        )
+                    ]
+                    if index_meta is not None
+                    else []
+                )
         except sqlite3.Error as exc:
             raise RuntimeError(
                 f"Could not read database schema. Run mcp-bridge migrate: {exc}"
@@ -339,6 +388,30 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
         if version != SCHEMA_VERSION:
             raise RuntimeError(
                 f"Database schema is {version!r}; Bridge requires {SCHEMA_VERSION}. "
+                "Run mcp-bridge migrate before starting Bridge."
+            )
+        if "request_id" not in exchange_columns:
+            raise RuntimeError(
+                "Database is missing exchanges.request_id. "
+                "Run mcp-bridge migrate before starting Bridge."
+            )
+        index_sql = str(index_row[0] or "") if index_row else ""
+        has_valid_index = (
+            index_meta is not None
+            and bool(index_meta[2])  # unique
+            and bool(index_meta[4])  # partial
+            and index_columns == ["session_id", "request_id"]
+            and re.search(
+                r"\bwhere\s+request_id\s+is\s+not\s+null\b",
+                index_sql,
+                flags=re.IGNORECASE,
+            )
+            is not None
+        )
+        if not has_valid_index:
+            raise RuntimeError(
+                f"Database is missing required partial unique index {EXCHANGE_REQUEST_ID_INDEX} "
+                "on exchanges(session_id, request_id) WHERE request_id IS NOT NULL. "
                 "Run mcp-bridge migrate before starting Bridge."
             )
 
@@ -527,6 +600,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
                     deleted_at INTEGER,
                     deleted_reason TEXT,
                     edited_at INTEGER,
+                    request_id TEXT,
                     FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
                 );
 
@@ -694,6 +768,13 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             self._ensure_column(conn, "exchanges", "deleted_at", "INTEGER")
             self._ensure_column(conn, "exchanges", "deleted_reason", "TEXT")
             self._ensure_column(conn, "exchanges", "edited_at", "INTEGER")
+            # Optional per-session idempotency key for save_exchange; additive, no schema bump.
+            self._ensure_column(conn, "exchanges", "request_id", "TEXT")
+            conn.execute(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {EXCHANGE_REQUEST_ID_INDEX} "
+                "ON exchanges(session_id, request_id) "
+                "WHERE request_id IS NOT NULL"
+            )
             self._ensure_column(
                 conn,
                 "output_probe_runs",
@@ -3375,6 +3456,45 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             for row in rows
         ]
 
+    def _read_only_error_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        session_id: str,
+        *,
+        now: int,
+    ) -> str | None:
+        settings_rows = conn.execute(
+            "SELECT key, value FROM app_settings WHERE key IN (?, ?)",
+            (SETTINGS_KEY, LEGACY_SETTINGS_KEY),
+        ).fetchall()
+        settings_map = {item["key"]: item["value"] for item in settings_rows}
+        settings = read_settings(
+            settings_map.get(SETTINGS_KEY),
+            settings_map.get(LEGACY_SETTINGS_KEY),
+        )
+        if not settings["enabled"]:
+            return None
+        activity_row = conn.execute(
+            self._ACTIVITY_SQL + " WHERE s.session_id = ? GROUP BY s.session_id",
+            (session_id,),
+        ).fetchone()
+        if activity_row is None:
+            return None
+        activity = self._activity_from_row(activity_row)
+        state = session_state(
+            settings,
+            last_turn_at=activity["last_turn_at"],
+            pinned=bool(activity["pinned"]),
+            group_id=activity["group_id"],
+            reopened_until=activity.get("reopened_until"),
+            stored_state=activity.get("state"),
+            state_set_at=activity.get("state_set_at"),
+            now=now,
+        )
+        if not is_read_only(state):
+            return None
+        return read_only_message(session_id, state)
+
     def save_exchange(
         self,
         session_id: str,
@@ -3382,39 +3502,127 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
         user_message: str,
         assistant_response: str,
         assistant_created_at: int | None = None,
+        *,
+        request_id: str | None = None,
     ) -> ExchangeRecord:
-        now = int(time.time())
-        response_created_at = assistant_created_at or now
-        with self._lock, self._connect() as conn:
-            row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
-            if not row:
-                raise ValueError(f"Unknown session_id: {session_id}")
-            cursor = conn.execute(
-                """
-                INSERT INTO exchanges (
-                    session_id, model_name, user_message, assistant_response,
-                    assistant_created_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (session_id, model_name, user_message, assistant_response, response_created_at, now),
-            )
-            if row["title_is_auto"] and self._exchange_count(conn, session_id, include_deleted=False) == 1:
-                conn.execute(
-                    "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', updated_at = ? "
-                    "WHERE session_id = ?",
-                    (_derive_title(user_message), now, session_id),
-                )
-            else:
-                conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?", (now, session_id))
-            exchange_id = int(cursor.lastrowid)
-        return ExchangeRecord(
-            exchange_id=exchange_id,
+        return self.save_exchange_with_status(
             session_id=session_id,
             model_name=model_name,
             user_message=user_message,
             assistant_response=assistant_response,
-            assistant_created_at=response_created_at,
-            created_at=now,
+            assistant_created_at=assistant_created_at,
+            request_id=request_id,
+        ).exchange
+
+    def save_exchange_with_status(
+        self,
+        session_id: str,
+        model_name: str,
+        user_message: str,
+        assistant_response: str,
+        assistant_created_at: int | None = None,
+        *,
+        request_id: str | None = None,
+    ) -> SaveExchangeResult:
+        resolved_request_id = _normalize_exchange_request_id(request_id)
+        now = int(time.time())
+        response_created_at = assistant_created_at or now
+        with self._lock, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Unknown session_id: {session_id}")
+            if resolved_request_id is not None:
+                existing = conn.execute(
+                    "SELECT * FROM exchanges WHERE session_id = ? AND request_id = ?",
+                    (session_id, resolved_request_id),
+                ).fetchone()
+                if existing is not None:
+                    return SaveExchangeResult(
+                        exchange=_match_existing_exchange(
+                            existing,
+                            session_id=session_id,
+                            model_name=model_name,
+                            user_message=user_message,
+                            assistant_response=assistant_response,
+                            request_id=resolved_request_id,
+                        ),
+                        created=False,
+                    )
+            closed = self._read_only_error_in_tx(conn, session_id, now=now)
+            if closed:
+                raise ValueError(closed)
+            try:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO exchanges (
+                        session_id, model_name, user_message, assistant_response,
+                        assistant_created_at, created_at, request_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session_id,
+                        model_name,
+                        user_message,
+                        assistant_response,
+                        response_created_at,
+                        now,
+                        resolved_request_id,
+                    ),
+                )
+            except sqlite3.IntegrityError:
+                if resolved_request_id is not None:
+                    existing = conn.execute(
+                        "SELECT * FROM exchanges WHERE session_id = ? AND request_id = ?",
+                        (session_id, resolved_request_id),
+                    ).fetchone()
+                    if existing is not None:
+                        return SaveExchangeResult(
+                            exchange=_match_existing_exchange(
+                                existing,
+                                session_id=session_id,
+                                model_name=model_name,
+                                user_message=user_message,
+                                assistant_response=assistant_response,
+                                request_id=resolved_request_id,
+                            ),
+                            created=False,
+                        )
+                raise
+            clear_paused = row["state"] == PAUSED
+            if row["title_is_auto"] and self._exchange_count(conn, session_id, include_deleted=False) == 1:
+                if clear_paused:
+                    conn.execute(
+                        "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', "
+                        "state = NULL, state_set_at = NULL, updated_at = ? WHERE session_id = ?",
+                        (_derive_title(user_message), now, session_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE sessions SET title = ?, title_is_auto = 0, title_source = 'derived', updated_at = ? "
+                        "WHERE session_id = ?",
+                        (_derive_title(user_message), now, session_id),
+                    )
+            elif clear_paused:
+                conn.execute(
+                    "UPDATE sessions SET state = NULL, state_set_at = NULL, updated_at = ? WHERE session_id = ?",
+                    (now, session_id),
+                )
+            else:
+                conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?", (now, session_id))
+            exchange_id = int(cursor.lastrowid)
+        return SaveExchangeResult(
+            exchange=ExchangeRecord(
+                exchange_id=exchange_id,
+                session_id=session_id,
+                model_name=model_name,
+                user_message=user_message,
+                assistant_response=assistant_response,
+                assistant_created_at=response_created_at,
+                created_at=now,
+                request_id=resolved_request_id,
+            ),
+            created=True,
         )
 
     def get_exchange(self, exchange_id: int, include_deleted: bool = True) -> ExchangeRecord | None:
@@ -3778,6 +3986,42 @@ def _group_payload_from_join(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def _normalize_exchange_request_id(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("request_id must be a string")
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if len(normalized) > MAX_EXCHANGE_REQUEST_ID_CHARS:
+        raise ValueError(f"request_id must be {MAX_EXCHANGE_REQUEST_ID_CHARS} characters or fewer")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in normalized):
+        raise ValueError("request_id must not contain control characters")
+    return normalized
+
+
+def _match_existing_exchange(
+    existing: sqlite3.Row,
+    *,
+    session_id: str,
+    model_name: str,
+    user_message: str,
+    assistant_response: str,
+    request_id: str,
+) -> ExchangeRecord:
+    if (
+        existing["model_name"] != model_name
+        or existing["user_message"] != user_message
+        or existing["assistant_response"] != assistant_response
+    ):
+        raise ExchangeConflictError(
+            f"Conflict: request_id {request_id!r} was already used in session {session_id} "
+            "with different content"
+        )
+    return _exchange_from_row(existing)
+
+
 def _exchange_from_row(row: sqlite3.Row) -> ExchangeRecord:
     return ExchangeRecord(
         exchange_id=row["exchange_id"],
@@ -3791,6 +4035,7 @@ def _exchange_from_row(row: sqlite3.Row) -> ExchangeRecord:
         deleted_at=row["deleted_at"],
         deleted_reason=row["deleted_reason"],
         edited_at=row["edited_at"],
+        request_id=row["request_id"] if "request_id" in row.keys() else None,
     )
 
 

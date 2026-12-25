@@ -50,9 +50,10 @@ BEFORE ANSWERING:
 SAVING THE RESPONSE:
 
 1. Prepare the full final response for the user.
-2. Before showing it, call `save_exchange` — required on every turn, even when you skipped the fetch. Save `session_id`, `model_name` (your own, e.g. ChatGPT, Codex, Claude, Gemini), `user_message` (the full latest user message), and `assistant_response` (the full response you are about to show).
-3. The bridge stores `assistant_created_at` and returns `assistant_created_at_display`. After a successful save, show the same response; if `assistant_created_at_display` conflicts with the timestamp you prepared, use the bridge's value.
-4. If `save_exchange` fails, tell the user the response was not saved in MCP Session Bridge and ask whether they still want to see it.
+2. Before showing it, call `save_exchange` — required on every turn, even when you skipped the fetch. Save `session_id`, `model_name` (your own, e.g. ChatGPT, Codex, Claude, Gemini), `user_message` (the full latest user message), `assistant_response` (the full response you are about to show), and an optional per-turn `request_id`.
+3. If `save_exchange` times out or fails with an uncertain network error, retry with the exact same `request_id` and content so the bridge returns the original `exchange_id` without duplicating the turn. Never reuse a `request_id` for different content in the same session (the bridge rejects that as a conflict).
+4. The bridge stores `assistant_created_at` and returns `assistant_created_at_display`. After a successful save, show the same response; if `assistant_created_at_display` conflicts with the timestamp you prepared, use the bridge's value.
+5. If `save_exchange` fails and cannot be saved, tell the user the response was not saved in MCP Session Bridge and ask whether they still want to see it.
 
 SESSION AND GROUP NOTES:
 
