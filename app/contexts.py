@@ -16,7 +16,12 @@ from functools import lru_cache
 from typing import Any, Iterable
 
 from app.context_redaction import Redaction, Redactor
-from app.session_package import MASKED_MODEL_RESPONSE, chunk_text
+from app.session_package import (
+    MASKED_MODEL_RESPONSE,
+    ChunkVersionMismatchError,
+    chunk_text,
+    chunk_version,
+)
 from app.storage import ContextBlockSnapshot, ExchangeRecord, SessionFileRecord, Store
 from app.time_format import format_response_timestamp, resolve_timezone_name
 
@@ -253,9 +258,22 @@ def effective_blocks(blocks: list[dict[str, Any]]) -> list[tuple[dict[str, Any],
     return out
 
 
-def context_chunk(assembled: AssembledContext, chunk_index: int, *, max_lines: int, max_chars: int) -> dict[str, Any]:
+def context_chunk(
+    assembled: AssembledContext,
+    chunk_index: int,
+    *,
+    max_lines: int,
+    max_chars: int,
+    expected_version: str = "",
+) -> dict[str, Any]:
     chunks = chunk_text(assembled.markdown, max_lines=max_lines, max_chars=max_chars)
-    if chunk_index < 1 or chunk_index > len(chunks):
+    version = chunk_version(assembled.markdown, max_lines=max_lines, max_chars=max_chars)
+    if chunk_index < 1:
+        raise ValueError(f"chunk_index must be between 1 and {len(chunks)}")
+    normalized_expected = (expected_version or "").strip()
+    if normalized_expected and normalized_expected != version:
+        raise ChunkVersionMismatchError(current_version=version, chunk_count=len(chunks))
+    if chunk_index > len(chunks):
         raise ValueError(f"chunk_index must be between 1 and {len(chunks)}")
     chunk = chunks[chunk_index - 1]
     next_index = chunk_index + 1 if chunk_index < len(chunks) else None
@@ -264,6 +282,7 @@ def context_chunk(assembled: AssembledContext, chunk_index: int, *, max_lines: i
         "block_count": assembled.block_count,
         "token_count": assembled.token_count,
         "context_sha256": hashlib.sha256(assembled.markdown.encode("utf-8")).hexdigest(),
+        "context_version": version,
         "chunk_index": chunk_index,
         "chunk_count": len(chunks),
         "has_more": next_index is not None,

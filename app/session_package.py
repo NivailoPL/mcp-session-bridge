@@ -9,6 +9,27 @@ from app.time_format import format_response_timestamp, format_timestamp_iso, res
 
 
 MASKED_MODEL_RESPONSE = "[MODEL RESPONSE MASKED - CONTENT HIDDEN FROM ALL MODELS]"
+CHUNK_ALGORITHM_VERSION = "v1"
+
+
+class ChunkVersionMismatchError(Exception):
+    """Raised when a chunk read specifies an expected_version that no longer matches."""
+
+    def __init__(self, *, current_version: str, chunk_count: int) -> None:
+        super().__init__(f"Version changed to {current_version}")
+        self.current_version = current_version
+        self.chunk_count = chunk_count
+
+
+def chunk_version(text: str, *, max_lines: int, max_chars: int) -> str:
+    if max_lines < 1:
+        raise ValueError("max_lines must be at least 1")
+    if max_chars < 1:
+        raise ValueError("max_chars must be at least 1")
+    hasher = hashlib.sha256()
+    hasher.update(f"{CHUNK_ALGORITHM_VERSION}\0{max_lines}\0{max_chars}\0".encode("utf-8"))
+    hasher.update(text.encode("utf-8"))
+    return hasher.hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -41,6 +62,7 @@ def render_session_overview(
     display_timezone_name = resolve_timezone_name(timezone_name)
     transcript = render_session_transcript(session, exchanges, timezone_name=display_timezone_name)
     chunks = chunk_text(transcript["transcript_markdown"], max_lines=max_lines, max_chars=max_chars)
+    version = chunk_version(transcript["transcript_markdown"], max_lines=max_lines, max_chars=max_chars)
     return {
         "session_id": session.session_id,
         "title": session.title,
@@ -55,6 +77,7 @@ def render_session_overview(
         "transcript_char_count": transcript["char_count"],
         "transcript_line_count": _line_count(transcript["transcript_markdown"]),
         "transcript_sha256": transcript["sha256"],
+        "transcript_version": version,
         "transcript_chunk_count": len(chunks),
         "chunk_max_lines": max_lines,
         "chunk_max_chars": max_chars,
@@ -68,10 +91,17 @@ def render_session_transcript_chunk(
     max_lines: int,
     max_chars: int,
     timezone_name: str | None = None,
+    expected_version: str = "",
 ) -> dict[str, Any]:
     transcript = render_session_transcript(session, exchanges, timezone_name=timezone_name)
     chunks = chunk_text(transcript["transcript_markdown"], max_lines=max_lines, max_chars=max_chars)
-    if chunk_index < 1 or chunk_index > len(chunks):
+    version = chunk_version(transcript["transcript_markdown"], max_lines=max_lines, max_chars=max_chars)
+    if chunk_index < 1:
+        raise ValueError(f"chunk_index must be between 1 and {len(chunks)}")
+    normalized_expected = (expected_version or "").strip()
+    if normalized_expected and normalized_expected != version:
+        raise ChunkVersionMismatchError(current_version=version, chunk_count=len(chunks))
+    if chunk_index > len(chunks):
         raise ValueError(f"chunk_index must be between 1 and {len(chunks)}")
 
     chunk = chunks[chunk_index - 1]
@@ -82,6 +112,7 @@ def render_session_transcript_chunk(
         "exchange_count": transcript["exchange_count"],
         "turn_count": transcript["turn_count"],
         "transcript_sha256": transcript["sha256"],
+        "transcript_version": version,
         "transcript_char_count": transcript["char_count"],
         "transcript_line_count": _line_count(transcript["transcript_markdown"]),
         "chunk_index": chunk_index,
