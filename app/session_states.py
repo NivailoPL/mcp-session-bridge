@@ -42,7 +42,7 @@ NOTES_FROM_KEY = "session_states.notes_from"
 
 NOTES_SCHEMA_SQL = """
 -- One note for models per session (formerly the Summaries prototype's table).
--- Additive and ignored by older Bridges, so it needs no schema bump.
+-- Part of schema version 3; change it only with a new step in app.schema_migrations.
 CREATE TABLE IF NOT EXISTS session_summaries (
     session_id TEXT PRIMARY KEY,
     status TEXT NOT NULL,

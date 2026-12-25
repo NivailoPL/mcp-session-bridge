@@ -21,13 +21,12 @@ from app.session_states import (
     default_settings,
 )
 from app.storage import (
-    EXCHANGE_REQUEST_ID_INDEX,
     MAX_EXCHANGE_REQUEST_ID_CHARS,
-    SCHEMA_VERSION,
     ExchangeConflictError,
     Store,
 )
 from bridge_cli.migrations import migrate_database
+from tests.legacy_database import mark_as_version_2
 
 
 def _age_session(store: Store, session_id: str, *, days_ago: float) -> None:
@@ -51,9 +50,9 @@ def _create_legacy_v2_db_without_request_id(db_path: Path) -> None:
     with sqlite3.connect(db_path) as conn:
         conn.execute("PRAGMA foreign_keys=OFF")
         conn.executescript(
-            f"""
+            """
             BEGIN;
-            DROP INDEX IF EXISTS {EXCHANGE_REQUEST_ID_INDEX};
+            DROP INDEX IF EXISTS idx_exchanges_session_request_id;
             CREATE TABLE exchanges_legacy (
                 exchange_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
@@ -85,6 +84,7 @@ def _create_legacy_v2_db_without_request_id(db_path: Path) -> None:
             COMMIT;
             """
         )
+    mark_as_version_2(db_path)
 
 
 # ---------- idempotency, conflicts, and backwards compatibility ----------
@@ -530,57 +530,22 @@ def test_concurrent_save_exchange_and_session_state_transitions_do_not_deadlock(
 # ---------- additive migration and allow_startup_migrations=False ----------
 
 
-def test_additive_migration_keeps_schema_version_and_strict_startup_checks_column_and_index(
-    tmp_path: Path,
-) -> None:
-    assert SCHEMA_VERSION == 2
+def test_request_id_works_right_after_migrating_an_older_database(tmp_path: Path) -> None:
+    # Missing or changed columns and indexes are covered in test_schema_migrations.
     db_path = tmp_path / "bridge.sqlite3"
     _create_legacy_v2_db_without_request_id(db_path)
-
-    # 1. Missing exchanges.request_id must fail when allow_startup_migrations=False.
-    with pytest.raises(RuntimeError, match="exchanges\\.request_id"):
+    with pytest.raises(RuntimeError, match="mcp-bridge migrate"):
         Store(db_path, allow_startup_migrations=False)
 
-    # 2. Explicit migration adds column + partial index without bumping SCHEMA_VERSION.
-    migrated = migrate_database(db_path)
-    assert migrated["schema_version"] == 2
+    migrate_database(db_path)
+
     managed = Store(db_path, allow_startup_migrations=False)
     existing = managed.list_exchanges("legacy-s1")
     assert len(existing) == 1
     assert existing[0].request_id is None
-
-    # Idempotency works immediately after migration.
     a = managed.save_exchange("legacy-s1", "Claude", "New Q", "New A", request_id="after-mig")
     b = managed.save_exchange("legacy-s1", "Claude", "New Q", "New A", request_id="after-mig")
     assert a.exchange_id == b.exchange_id
-
-    # 3. Missing partial unique index must fail when allow_startup_migrations=False.
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(f"DROP INDEX {EXCHANGE_REQUEST_ID_INDEX}")
-    with pytest.raises(RuntimeError, match=EXCHANGE_REQUEST_ID_INDEX):
-        Store(db_path, allow_startup_migrations=False)
-
-    # 4. Wrongly defined (non-partial or non-unique) index must also fail.
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            f"CREATE INDEX {EXCHANGE_REQUEST_ID_INDEX} ON exchanges(session_id, request_id)"
-        )
-    with pytest.raises(RuntimeError, match=EXCHANGE_REQUEST_ID_INDEX):
-        Store(db_path, allow_startup_migrations=False)
-
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(f"DROP INDEX {EXCHANGE_REQUEST_ID_INDEX}")
-        conn.execute(
-            f"CREATE UNIQUE INDEX {EXCHANGE_REQUEST_ID_INDEX} ON exchanges(session_id, request_id)"
-        )
-    with pytest.raises(RuntimeError, match=EXCHANGE_REQUEST_ID_INDEX):
-        Store(db_path, allow_startup_migrations=False)
-
-    # Restoring via migrate_database recovers cleanly.
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(f"DROP INDEX {EXCHANGE_REQUEST_ID_INDEX}")
-    assert migrate_database(db_path)["schema_version"] == 2
-    assert Store(db_path, allow_startup_migrations=False).schema_version() == 2
 
 
 # ---------- MCP schema and client instructions ----------

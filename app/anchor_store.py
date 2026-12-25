@@ -1,8 +1,9 @@
 """Storage for the admin-only anchor layers: highlights and strands.
 
-These tables are additive (older Bridges ignore them, so the schema stays at
-version 2) and nothing here is ever shown to models. ``AnchorStoreMixin`` is
-mixed into ``Store`` and uses its connection, lock and session lookups.
+These tables belong to schema version 3; change them only with a new step in
+app.schema_migrations. They are additive, and nothing here is ever shown to models.
+``AnchorStoreMixin`` is mixed into ``Store`` and uses its connection, lock and session
+lookups.
 """
 
 from __future__ import annotations

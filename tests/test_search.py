@@ -5,6 +5,7 @@ import pytest
 
 from app.search import SearchConfig, SearchService, best_passage, chunk_text, fts_query
 from app.storage import Store
+from tests.legacy_database import mark_as_version_2
 from tests.pdf_samples import make_pdf
 
 
@@ -664,7 +665,8 @@ def test_upgrade_purges_legacy_masked_vectors_even_when_rebuild_suppressed(tmp_p
         conn.execute("ALTER TABLE search_source_revision DROP COLUMN mask_revision")
         conn.execute("UPDATE search_index_state SET auto_rebuild_suppressed=1")
     store.mask_exchange_response(exchange.exchange_id)
-    upgraded = SearchService(store)
+    mark_as_version_2(store.db_path)
+    upgraded = SearchService(Store(store.db_path))
     with upgraded._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM search_vector_chunks").fetchone()[0] == 0
     assert upgraded.index_status()["auto_rebuild_suppressed"]

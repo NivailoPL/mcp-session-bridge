@@ -21,6 +21,7 @@ from app.storage import (
 )
 from app.pdf_files import extract_pdf_text_isolated
 from tools.session_audit import build_viewer_payload
+from tests.legacy_database import mark_as_version_2
 from tests.pdf_samples import make_pdf
 
 
@@ -199,6 +200,7 @@ def test_store_demotes_legacy_non_default_system_groups(tmp_path) -> None:
         )
     store.create_session("legacy-session", "Legacy group", group_id="brainstorming")
 
+    mark_as_version_2(db_path)
     reopened = Store(db_path)
     groups = {group["group_id"]: group for group in reopened.list_session_groups()}
 
@@ -248,6 +250,7 @@ def test_store_migrates_legacy_text_file_rows_before_saving_pdfs(tmp_path) -> No
             """
         )
 
+    mark_as_version_2(db_path)
     reopened = Store(db_path)
     legacy = reopened.get_session_file(1)
     extraction = extract_pdf_text_isolated(make_pdf("Migrated PDF"))
@@ -354,8 +357,10 @@ def test_store_migrates_existing_exchanges_with_unmasked_default(tmp_path) -> No
     exchange = store.save_exchange("s1", "Claude", "Question.", "Answer.")
 
     with store._connect() as conn:
+        conn.execute("DROP TRIGGER search_exchange_visibility")
         conn.execute("ALTER TABLE exchanges DROP COLUMN assistant_masked_at")
 
+    mark_as_version_2(db_path)
     migrated = Store(db_path).get_exchange(exchange.exchange_id)
     assert migrated is not None
     assert migrated.assistant_masked_at is None
@@ -516,6 +521,7 @@ def test_store_migrates_existing_exchanges_with_response_timestamp(tmp_path) -> 
         )
         conn.execute("DROP TABLE exchanges_old")
 
+    mark_as_version_2(db_path)
     migrated_store = Store(db_path)
     migrated_exchange = migrated_store.list_exchanges(session.session_id)[0]
 
@@ -564,6 +570,7 @@ def test_output_probe_mode_migration_marks_historical_runs_as_maximum_compatibil
     with store._connect() as conn:
         conn.execute("ALTER TABLE output_probe_runs DROP COLUMN tool_output_mode")
 
+    mark_as_version_2(db_path)
     migrated = Store(db_path)
     run = migrated.get_output_probe_run("legacy-probe")
 

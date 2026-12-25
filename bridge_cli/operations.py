@@ -6,10 +6,12 @@ import socket
 import sqlite3
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from app.schema_migrations import SCHEMA_VERSION, require_current_schema
 from bridge_cli.config import read_env_file
 from bridge_cli.files import atomic_write_json, read_json
 from bridge_cli.layout import Layout
@@ -116,25 +118,24 @@ class StatusCollector:
                 "Run mcp-bridge setup.",
             )
         try:
-            with sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True)) as conn:
                 result = conn.execute("PRAGMA quick_check").fetchone()
-                schema = conn.execute(
-                    "SELECT MAX(version) FROM schema_migrations"
-                ).fetchone()
+                if result is None or result[0] != "ok":
+                    return CheckResult("database", "Database", "failed", "SQLite quick_check failed.")
+                require_current_schema(conn)
         except sqlite3.Error as exc:
             return CheckResult("database", "Database", "failed", f"SQLite error: {exc}")
-        if result is None or result[0] != "ok":
-            return CheckResult("database", "Database", "failed", "SQLite quick_check failed.")
+        except RuntimeError as exc:  # Bridge would refuse to start on this database.
+            return CheckResult("database", "Database", "failed", str(exc))
         return CheckResult(
-            "database", "Database", "pass",
-            f"SQLite is healthy; schema {schema[0] if schema else 'unknown'}.",
+            "database", "Database", "pass", f"SQLite is healthy; schema {SCHEMA_VERSION}."
         )
 
     def _schema_version(self) -> int | None:
         if not self.layout.db_path.exists():
             return None
         try:
-            with sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.layout.db_path}?mode=ro", uri=True)) as conn:
                 row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
                 return row[0] if row else None
         except sqlite3.Error:

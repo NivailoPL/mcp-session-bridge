@@ -13,11 +13,11 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from app.anchor_store import ANCHOR_LATER_COLUMNS, ANCHOR_SCHEMA_SQL, AnchorStoreMixin
-from app.topic_store import TOPIC_LATER_COLUMNS, TOPIC_SCHEMA_SQL, TopicStoreMixin
+from app.anchor_store import AnchorStoreMixin
+from app.schema_migrations import migrate, require_current_schema, schema_version
+from app.topic_store import TopicStoreMixin
 from app.session_states import (
     LEGACY_SETTINGS_KEY,
-    NOTES_SCHEMA_SQL,
     PAUSED,
     SETTINGS_KEY,
     is_read_only,
@@ -30,30 +30,18 @@ from app.image_files import ValidatedImage
 from app.time_format import format_timestamp_iso
 from app.tool_output import (
     DEFAULT_TOOL_OUTPUT_MODE,
-    TOOL_OUTPUT_MODE_MAXIMUM_COMPATIBILITY,
     TOOL_OUTPUT_MODE_SETTING,
     TOOL_OUTPUT_MODES,
     TOOL_OUTPUT_RESTART_PENDING_SETTING,
 )
 
 UNCATEGORIZED_GROUP_ID = "uncategorized"
-SCHEMA_VERSION = 2
 # One sentence: it reaches every model that opens a session in the group.
 GROUP_DESCRIPTION_MAX_CHARS = 280
 
 # Written into the retired sessions.context_pack_id column, which is NOT NULL and
-# cannot be dropped without a schema bump. Nothing reads this value.
+# cannot be dropped without rewriting the table. Nothing reads this value.
 RETIRED_CONTEXT_PACK_ID = "manual-context"
-
-SYSTEM_SESSION_GROUPS = (
-    {
-        "group_id": UNCATEGORIZED_GROUP_ID,
-        "name": "Uncategorized",
-        "color": "#8b93a7",
-        "icon_key": "folder",
-        "sort_order": 0,
-    },
-)
 
 SESSION_GROUP_ICON_KEYS = {
     "folder",
@@ -127,7 +115,6 @@ CONTEXT_BLOCK_COLUMNS = (
 )
 CONTEXT_SOURCE_TYPES = ("session", "file", "topic")
 FILE_PREVIEW_CHARS = 600
-EXCHANGE_REQUEST_ID_INDEX = "idx_exchanges_session_request_id"
 MAX_EXCHANGE_REQUEST_ID_CHARS = 128
 
 
@@ -317,7 +304,7 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             self.db_path.parent.chmod(0o700)
         self._harden_runtime_permissions()
         if allow_startup_migrations:
-            self._init_schema()
+            migrate(self.db_path)
         self._harden_runtime_permissions()
 
     def _harden_runtime_permissions(self) -> None:
@@ -349,558 +336,15 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             with contextlib.closing(
                 sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
             ) as conn:
-                table = conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
-                ).fetchone()
-                version = (
-                    conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-                    if table
-                    else None
-                )
-                exchange_columns = {
-                    row[1] for row in conn.execute("PRAGMA table_info(exchanges)")
-                }
-                index_row = conn.execute(
-                    "SELECT sql FROM sqlite_master "
-                    "WHERE type='index' AND tbl_name='exchanges' AND name=?",
-                    (EXCHANGE_REQUEST_ID_INDEX,),
-                ).fetchone()
-                index_meta = None
-                for row in conn.execute("PRAGMA index_list(exchanges)"):
-                    if row[1] == EXCHANGE_REQUEST_ID_INDEX:
-                        index_meta = row
-                        break
-                index_columns = (
-                    [
-                        row[2]
-                        for row in sorted(
-                            conn.execute(f"PRAGMA index_info('{EXCHANGE_REQUEST_ID_INDEX}')"),
-                            key=lambda item: item[0],
-                        )
-                    ]
-                    if index_meta is not None
-                    else []
-                )
+                require_current_schema(conn)
         except sqlite3.Error as exc:
             raise RuntimeError(
                 f"Could not read database schema. Run mcp-bridge migrate: {exc}"
             ) from exc
-        if version != SCHEMA_VERSION:
-            raise RuntimeError(
-                f"Database schema is {version!r}; Bridge requires {SCHEMA_VERSION}. "
-                "Run mcp-bridge migrate before starting Bridge."
-            )
-        if "request_id" not in exchange_columns:
-            raise RuntimeError(
-                "Database is missing exchanges.request_id. "
-                "Run mcp-bridge migrate before starting Bridge."
-            )
-        index_sql = str(index_row[0] or "") if index_row else ""
-        has_valid_index = (
-            index_meta is not None
-            and bool(index_meta[2])  # unique
-            and bool(index_meta[4])  # partial
-            and index_columns == ["session_id", "request_id"]
-            and re.search(
-                r"\bwhere\s+request_id\s+is\s+not\s+null\s*;?\s*$",
-                index_sql,
-                flags=re.IGNORECASE,
-            )
-            is not None
-        )
-        if not has_valid_index:
-            raise RuntimeError(
-                f"Database is missing required partial unique index {EXCHANGE_REQUEST_ID_INDEX} "
-                "on exchanges(session_id, request_id) WHERE request_id IS NOT NULL. "
-                "Run mcp-bridge migrate before starting Bridge."
-            )
 
     def schema_version(self) -> int | None:
-        with sqlite3.connect(self.db_path) as conn:
-            table = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
-            ).fetchone()
-            if not table:
-                return None
-            row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
-            return row[0] if row else None
-
-    def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
-            conn.executescript(
-                f"""
-                CREATE TABLE IF NOT EXISTS schema_migrations (
-                    version INTEGER PRIMARY KEY,
-                    applied_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS clients (
-                    client_id TEXT PRIMARY KEY,
-                    client_secret_hash TEXT,
-                    auth_method TEXT NOT NULL,
-                    redirect_uris TEXT NOT NULL,
-                    grant_types TEXT NOT NULL,
-                    response_types TEXT NOT NULL,
-                    scope TEXT NOT NULL,
-                    client_name TEXT,
-                    created_at INTEGER NOT NULL,
-                    secret_expires_at INTEGER,
-                    approved_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_challenges (
-                    challenge TEXT PRIMARY KEY,
-                    client_id TEXT NOT NULL,
-                    redirect_uri TEXT NOT NULL,
-                    scope TEXT NOT NULL,
-                    state TEXT,
-                    code_challenge TEXT NOT NULL,
-                    resource TEXT,
-                    expires_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_codes (
-                    code_hash TEXT PRIMARY KEY,
-                    client_id TEXT NOT NULL,
-                    redirect_uri TEXT NOT NULL,
-                    scopes TEXT NOT NULL,
-                    code_challenge TEXT NOT NULL,
-                    resource TEXT,
-                    expires_at INTEGER NOT NULL,
-                    used_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS access_tokens (
-                    token_hash TEXT PRIMARY KEY,
-                    client_id TEXT NOT NULL,
-                    scopes TEXT NOT NULL,
-                    resource TEXT,
-                    expires_at INTEGER,
-                    created_at INTEGER NOT NULL,
-                    revoked_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS refresh_tokens (
-                    token_hash TEXT PRIMARY KEY,
-                    client_id TEXT NOT NULL,
-                    scopes TEXT NOT NULL,
-                    resource TEXT,
-                    expires_at INTEGER,
-                    created_at INTEGER NOT NULL,
-                    revoked_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS probe (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    updated_by TEXT NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS app_settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS output_probe_runs (
-                    run_id TEXT PRIMARY KEY,
-                    harness_label TEXT NOT NULL,
-                    content_profile TEXT NOT NULL,
-                    target_chars INTEGER NOT NULL,
-                    payload_char_count INTEGER NOT NULL,
-                    server_result_json_chars INTEGER NOT NULL,
-                    block_count INTEGER NOT NULL,
-                    block_size INTEGER NOT NULL,
-                    tool_output_mode TEXT NOT NULL DEFAULT '{TOOL_OUTPUT_MODE_MAXIMUM_COMPATIBILITY}',
-                    blocks_json TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    result_class TEXT,
-                    observed_canaries_json TEXT NOT NULL DEFAULT '[]',
-                    matched_checkpoints_json TEXT NOT NULL DEFAULT '[]',
-                    last_complete_block_index INTEGER,
-                    last_complete_canary TEXT,
-                    noticed_truncation INTEGER NOT NULL DEFAULT 0,
-                    notes TEXT NOT NULL DEFAULT '',
-                    created_by TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    reported_at INTEGER
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_output_probe_runs_created
-                    ON output_probe_runs(created_at DESC, run_id DESC);
-
-                -- Adaptive harness limit tests; additive, no schema bump.
-                CREATE TABLE IF NOT EXISTS harness_probe_suites (
-                    suite_id TEXT PRIMARY KEY,
-                    harness_label TEXT NOT NULL,
-                    content_profile TEXT NOT NULL,
-                    mode TEXT NOT NULL DEFAULT 'simple',
-                    start_chars INTEGER NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'running',
-                    verdict TEXT,
-                    verdict_json TEXT NOT NULL DEFAULT '{{}}',
-                    created_by TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_harness_probe_suites_label
-                    ON harness_probe_suites(harness_label, created_at DESC);
-
-                CREATE TABLE IF NOT EXISTS harness_probe_sessions (
-                    test_session_id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    created_by TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_harness_probe_sessions_created
-                    ON harness_probe_sessions(created_at DESC, test_session_id DESC);
-
-                CREATE TABLE IF NOT EXISTS session_groups (
-                    group_id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    color TEXT NOT NULL,
-                    icon_key TEXT NOT NULL,
-                    sort_order INTEGER NOT NULL DEFAULT 100,
-                    is_system INTEGER NOT NULL DEFAULT 0,
-                    is_sensitive INTEGER NOT NULL DEFAULT 0,
-                    description TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    deleted_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS sessions (
-                    session_id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    group_id TEXT NOT NULL DEFAULT 'uncategorized',
-                    -- Retired context-pack columns. Nothing reads them; they are kept
-                    -- so this schema stays version 2 and a rollback to an older Bridge
-                    -- still opens the database. Drop them only with a schema bump.
-                    context_pack_id TEXT NOT NULL,
-                    context_pack_version TEXT,
-                    title_is_auto INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    pinned_at INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS exchanges (
-                    exchange_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id TEXT NOT NULL,
-                    model_name TEXT NOT NULL,
-                    user_message TEXT NOT NULL,
-                    assistant_response TEXT NOT NULL,
-                    assistant_created_at INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    assistant_masked_at INTEGER,
-                    deleted_at INTEGER,
-                    deleted_reason TEXT,
-                    edited_at INTEGER,
-                    request_id TEXT,
-                    FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS session_files (
-                    file_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    scope_type TEXT NOT NULL,
-                    session_id TEXT,
-                    group_id TEXT,
-                    filename TEXT NOT NULL,
-                    mime_type TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    binary_content BLOB,
-                    sha256 TEXT NOT NULL,
-                    size_bytes INTEGER NOT NULL,
-                    created_by TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    content_kind TEXT NOT NULL DEFAULT 'text',
-                    page_count INTEGER,
-                    extraction_status TEXT NOT NULL DEFAULT 'not_applicable',
-                    extracted_text_bytes INTEGER NOT NULL DEFAULT 0,
-                    FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_exchanges_session_created
-                    ON exchanges(session_id, created_at, exchange_id);
-
-                CREATE INDEX IF NOT EXISTS idx_session_files_scope
-                    ON session_files(scope_type, session_id, group_id, created_at);
-
-                -- Admin-only file labels. They belong to a session group, are never
-                -- shown to models, and older Bridge versions simply ignore them.
-                CREATE TABLE IF NOT EXISTS file_labels (
-                    label_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    group_id TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    color TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_file_labels_group_name
-                    ON file_labels(group_id, name COLLATE NOCASE);
-
-                CREATE TABLE IF NOT EXISTS session_file_labels (
-                    file_id INTEGER NOT NULL,
-                    label_id INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    PRIMARY KEY(file_id, label_id),
-                    FOREIGN KEY(file_id) REFERENCES session_files(file_id) ON DELETE CASCADE,
-                    FOREIGN KEY(label_id) REFERENCES file_labels(label_id) ON DELETE CASCADE
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_session_file_labels_label
-                    ON session_file_labels(label_id);
-
-                -- Contexts: admin-built bundles of session and file snapshots that a
-                -- model reads by context_id. Blocks keep their own copy of the source
-                -- text, so they hold no foreign key to sessions or files and survive
-                -- the source being edited or deleted. Older Bridge versions ignore both.
-                CREATE TABLE IF NOT EXISTS contexts (
-                    context_id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    color TEXT NOT NULL,
-                    is_locked INTEGER NOT NULL DEFAULT 0,
-                    sort_order INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS context_blocks (
-                    block_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    context_id TEXT NOT NULL,
-                    position INTEGER NOT NULL,
-                    source_type TEXT NOT NULL CHECK (source_type IN ('session', 'file', 'topic')),
-                    source_key TEXT NOT NULL,
-                    source_session_id TEXT,
-                    source_file_id INTEGER,
-                    title TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    source_hash TEXT NOT NULL,
-                    found_ids TEXT NOT NULL DEFAULT '{{}}',
-                    token_count INTEGER NOT NULL DEFAULT 0,
-                    snapshot_at INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    source_meta TEXT NOT NULL DEFAULT '{{}}',
-                    FOREIGN KEY(context_id) REFERENCES contexts(context_id) ON DELETE CASCADE
-                );
-
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_context_blocks_source
-                    ON context_blocks(context_id, source_key);
-
-                CREATE INDEX IF NOT EXISTS idx_context_blocks_position
-                    ON context_blocks(context_id, position);
-
-                CREATE TABLE IF NOT EXISTS exchange_admin_events (
-                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    exchange_id INTEGER NOT NULL,
-                    session_id TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    actor TEXT NOT NULL,
-                    before_json TEXT,
-                    after_json TEXT,
-                    created_at INTEGER NOT NULL
-                );
-
-                -- Titles written by automatic naming, for the Codex activity panel.
-                -- Additive and ignored by older Bridges, so it needs no schema bump.
-                CREATE TABLE IF NOT EXISTS session_title_events (
-                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id TEXT NOT NULL,
-                    old_title TEXT NOT NULL,
-                    new_title TEXT NOT NULL,
-                    provider TEXT NOT NULL,
-                    estimated_tokens INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_session_title_events_created
-                    ON session_title_events(created_at);
-                """
-            )
-            # Admin-only highlights and strands (app.anchor_store); additive, no schema bump.
-            conn.executescript(ANCHOR_SCHEMA_SQL)
-            conn.executescript(TOPIC_SCHEMA_SQL)
-            conn.executescript(NOTES_SCHEMA_SQL)
-            self._allow_topic_context_blocks(conn)
-            for table, column, declaration in TOPIC_LATER_COLUMNS:
-                self._ensure_column(conn, table, column, declaration)
-            for table, column, declaration in ANCHOR_LATER_COLUMNS:
-                self._ensure_column(conn, table, column, declaration)
-            self._ensure_column(conn, "refresh_tokens", "resource", "TEXT")
-            if self._ensure_column(conn, "clients", "approved_at", "INTEGER"):
-                # Clients that already hold tokens were signed in by the owner; keep them connected.
-                conn.execute(
-                    """
-                    UPDATE clients SET approved_at = created_at
-                    WHERE client_id IN (
-                        SELECT client_id FROM access_tokens UNION SELECT client_id FROM refresh_tokens
-                    )
-                    """
-                )
-            self._ensure_column(conn, "sessions", "context_pack_version", "TEXT")
-            self._ensure_column(conn, "sessions", "title_is_auto", "INTEGER NOT NULL DEFAULT 0")
-            self._ensure_column(conn, "sessions", "group_id", f"TEXT NOT NULL DEFAULT '{UNCATEGORIZED_GROUP_ID}'")
-            # Nullable and ignored by older Bridges, so it needs no schema bump.
-            self._ensure_column(conn, "sessions", "pinned_at", "INTEGER")
-            # Who wrote the title: "derived" (cut from the first message), "manual", "ai" or "auto".
-            # NULL on older rows; automatic naming only touches "derived" titles.
-            self._ensure_column(conn, "sessions", "title_source", "TEXT")
-            # Until when the owner reopened a closed session; NULL when never reopened.
-            self._ensure_column(conn, "sessions", "reopened_until", "INTEGER")
-            # The owner's session-state decision ("paused" or "done") and when it was made;
-            # NULL means no decision. Expiring and Expired are derived (app.session_states).
-            self._ensure_column(conn, "sessions", "state", "TEXT")
-            self._ensure_column(conn, "sessions", "state_set_at", "INTEGER")
-            # Notes for models reuse session_summaries: which state a note was written for
-            # ("paused", "done" or "expired") and when the owner last edited it by hand.
-            self._ensure_column(conn, "session_summaries", "kind", "TEXT")
-            self._ensure_column(conn, "session_summaries", "edited_at", "INTEGER")
-            self._ensure_column(conn, "session_groups", "is_sensitive", "INTEGER NOT NULL DEFAULT 0")
-            # The owner's one-line note on what the group is for; empty when unset.
-            self._ensure_column(conn, "session_groups", "description", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "exchanges", "assistant_created_at", "INTEGER")
-            self._ensure_column(conn, "exchanges", "assistant_masked_at", "INTEGER")
-            self._ensure_column(conn, "exchanges", "deleted_at", "INTEGER")
-            self._ensure_column(conn, "exchanges", "deleted_reason", "TEXT")
-            self._ensure_column(conn, "exchanges", "edited_at", "INTEGER")
-            # Optional per-session idempotency key for save_exchange; additive, no schema bump.
-            self._ensure_column(conn, "exchanges", "request_id", "TEXT")
-            conn.execute(
-                f"CREATE UNIQUE INDEX IF NOT EXISTS {EXCHANGE_REQUEST_ID_INDEX} "
-                "ON exchanges(session_id, request_id) "
-                "WHERE request_id IS NOT NULL"
-            )
-            self._ensure_column(
-                conn,
-                "output_probe_runs",
-                "tool_output_mode",
-                f"TEXT NOT NULL DEFAULT '{TOOL_OUTPUT_MODE_MAXIMUM_COMPATIBILITY}'",
-            )
-            # Suite steps of the adaptive harness test; NULL on standalone probe runs.
-            for column, declaration in (
-                ("suite_id", "TEXT"),
-                ("step_index", "INTEGER"),
-                ("outcome", "TEXT"),
-                ("cut_at_chars", "INTEGER"),
-                ("harness_error", "TEXT NOT NULL DEFAULT ''"),
-                ("cumulative_chars", "INTEGER"),
-                # Context phase vs delivery phase, and the memory check of a context step.
-                ("phase", "TEXT"),
-                ("recall_blocks_json", "TEXT NOT NULL DEFAULT '[]'"),
-                ("recall_score", "INTEGER"),
-                ("recall_hits_json", "TEXT NOT NULL DEFAULT '[]'"),
-                ("delivery", "TEXT NOT NULL DEFAULT ''"),
-                ("segment_hits_json", "TEXT NOT NULL DEFAULT '[]'"),
-                ("head_chars", "INTEGER"),
-                ("tail_chars", "INTEGER"),
-                ("surviving_chars", "INTEGER"),
-                ("saw_truncation_notice", "INTEGER NOT NULL DEFAULT 0"),
-                ("saw_file_reference", "INTEGER NOT NULL DEFAULT 0"),
-            ):
-                self._ensure_column(conn, "output_probe_runs", column, declaration)
-            for column, declaration in (
-                ("test_session_id", "TEXT"),
-                ("include_in_safe_chunk", "INTEGER NOT NULL DEFAULT 1"),
-            ):
-                self._ensure_column(conn, "harness_probe_suites", column, declaration)
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_harness_probe_suites_session "
-                "ON harness_probe_suites(test_session_id, created_at DESC)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_output_probe_runs_suite "
-                "ON output_probe_runs(suite_id, step_index)"
-            )
-            self._ensure_column(conn, "session_files", "binary_content", "BLOB")
-            self._ensure_column(conn, "session_files", "content_kind", "TEXT NOT NULL DEFAULT 'text'")
-            self._ensure_column(conn, "session_files", "page_count", "INTEGER")
-            self._ensure_column(
-                conn,
-                "session_files",
-                "extraction_status",
-                "TEXT NOT NULL DEFAULT 'not_applicable'",
-            )
-            self._ensure_column(
-                conn,
-                "session_files",
-                "extracted_text_bytes",
-                "INTEGER NOT NULL DEFAULT 0",
-            )
-            self._seed_system_session_groups(conn)
-            self._demote_legacy_system_session_groups(conn)
-            conn.execute(
-                """
-                UPDATE sessions
-                SET group_id = ?
-                WHERE group_id IS NULL OR group_id = ''
-                """,
-                (UNCATEGORIZED_GROUP_ID,),
-            )
-            conn.execute(
-                """
-                UPDATE exchanges
-                SET assistant_created_at = created_at
-                WHERE assistant_created_at IS NULL
-                """
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, int(time.time())),
-            )
-
-    @staticmethod
-    def _allow_topic_context_blocks(conn: sqlite3.Connection) -> None:
-        """Older databases limit context blocks to sessions and files with a CHECK, which
-        SQLite cannot alter; rebuild the table once with topics allowed. Additive: every
-        row and index is kept, so no schema bump."""
-        row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'context_blocks'").fetchone()
-        if row is None or "'topic'" in row[0]:
-            return
-        columns = [info["name"] for info in conn.execute("PRAGMA table_info(context_blocks)")]
-        keep = ", ".join(column for column in columns if column != "source_meta")
-        conn.executescript(
-            f"""
-            BEGIN;
-            CREATE TABLE context_blocks_rebuilt (
-                block_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                context_id TEXT NOT NULL,
-                position INTEGER NOT NULL,
-                source_type TEXT NOT NULL CHECK (source_type IN ('session', 'file', 'topic')),
-                source_key TEXT NOT NULL,
-                source_session_id TEXT,
-                source_file_id INTEGER,
-                title TEXT NOT NULL,
-                content TEXT NOT NULL,
-                source_hash TEXT NOT NULL,
-                found_ids TEXT NOT NULL DEFAULT '{{}}',
-                token_count INTEGER NOT NULL DEFAULT 0,
-                snapshot_at INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                source_meta TEXT NOT NULL DEFAULT '{{}}',
-                FOREIGN KEY(context_id) REFERENCES contexts(context_id) ON DELETE CASCADE
-            );
-            INSERT INTO context_blocks_rebuilt ({keep}) SELECT {keep} FROM context_blocks;
-            DROP TABLE context_blocks;
-            ALTER TABLE context_blocks_rebuilt RENAME TO context_blocks;
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_context_blocks_source ON context_blocks(context_id, source_key);
-            CREATE INDEX IF NOT EXISTS idx_context_blocks_position ON context_blocks(context_id, position);
-            COMMIT;
-            """
-        )
-
-    @staticmethod
-    def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> bool:
-        """Add the column when it is missing; return True when it was added just now."""
-        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-        if column in columns:
-            return False
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-        return True
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
+            return schema_version(conn)
 
     def register_client(self, record: ClientRecord) -> None:
         with self._lock, self._connect() as conn:
@@ -3783,47 +3227,6 @@ class Store(AnchorStoreMixin, TopicStoreMixin):
             }
             for row in rows
         ]
-
-    @staticmethod
-    def _seed_system_session_groups(conn: sqlite3.Connection) -> None:
-        now = int(time.time())
-        for group in SYSTEM_SESSION_GROUPS:
-            conn.execute(
-                """
-                INSERT INTO session_groups (
-                    group_id, name, color, icon_key, sort_order, is_system,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-                ON CONFLICT(group_id) DO UPDATE SET
-                    name = excluded.name,
-                    color = excluded.color,
-                    icon_key = excluded.icon_key,
-                    sort_order = excluded.sort_order,
-                    is_system = 1,
-                    updated_at = excluded.updated_at,
-                    deleted_at = NULL
-                """,
-                (
-                    group["group_id"],
-                    group["name"],
-                    group["color"],
-                    group["icon_key"],
-                    group["sort_order"],
-                    now,
-                    now,
-                ),
-            )
-
-    @staticmethod
-    def _demote_legacy_system_session_groups(conn: sqlite3.Connection) -> None:
-        conn.execute(
-            """
-            UPDATE session_groups
-            SET is_system = 0, updated_at = ?
-            WHERE group_id <> ? AND is_system = 1
-            """,
-            (int(time.time()), UNCATEGORIZED_GROUP_ID),
-        )
 
     @staticmethod
     def _require_active_group(conn: sqlite3.Connection, group_id: str) -> sqlite3.Row:

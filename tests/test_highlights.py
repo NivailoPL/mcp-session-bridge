@@ -8,7 +8,7 @@ from app.highlights import (
     HighlightError,
     normalize_for_match,
 )
-from app.storage import SCHEMA_VERSION, Store
+from app.storage import Store
 
 SESSION = "20261015-200000-organic-synthetic-a1b2c3"
 OTHER = "20261013-090000-caddy-limity-d4e5f6"
@@ -106,11 +106,6 @@ def test_delete_highlight(store):
     assert store.delete_highlight(highlight["highlight_id"]) is True
     assert store.delete_highlight(highlight["highlight_id"]) is False
     assert store.list_highlights(SESSION) == []
-
-
-def test_tables_are_additive_and_schema_version_is_unchanged(store, tmp_path):
-    assert SCHEMA_VERSION == 2
-    assert store.schema_version() == 2
 
 
 def test_normalize_for_match_drops_markup():

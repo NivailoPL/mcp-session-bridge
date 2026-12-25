@@ -4,10 +4,12 @@ import os
 import sqlite3
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from app.schema_migrations import require_current_schema
 from bridge_cli.database_probe import verify_writable_database
 from bridge_cli.files import atomic_write_json, read_json
 from bridge_cli.health import verify_local_health
@@ -112,6 +114,10 @@ class DatabaseManager:
         if not info.healthy:
             raise RuntimeError(info.error or f"Database verification failed: {info.integrity}")
         target = path or self.layout.db_path
+        if target == self.layout.db_path:
+            # inspect() accepts older databases for backup and import; Bridge does not start on one.
+            with closing(sqlite3.connect(f"file:{target}?mode=ro", uri=True)) as connection:
+                require_current_schema(connection)
         if writable and target == self.layout.db_path:
             self._verify_runtime_database()
         if target == self.layout.db_path:

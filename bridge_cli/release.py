@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
-from app.storage import SCHEMA_VERSION
+from app.schema_migrations import SCHEMA_VERSION
 from bridge_cli.files import atomic_write_json, read_json
 from bridge_cli.layout import Layout
 from bridge_cli.operation_lock import operation_lock as shared_operation_lock

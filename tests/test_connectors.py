@@ -24,6 +24,7 @@ from app.rate_limits import LoginGuard, SlidingWindowLimiter
 from app.security import pkce_s256
 from app.storage import Store
 from tests.conftest import ADMIN_BASE_URL, OWNER_PASSWORD, OWNER_USERNAME
+from tests.legacy_database import mark_as_version_2
 
 WEB_REDIRECT = "https://harness.example.test/oauth/callback"
 LOCAL_REDIRECT = "http://127.0.0.1:53682/callback"
@@ -493,6 +494,7 @@ def test_existing_clients_with_tokens_stay_connected_after_the_upgrade(tmp_path:
             "INSERT INTO refresh_tokens (token_hash, client_id, scopes, created_at) VALUES ('h', 'mcp_used', '[]', 100)"
         )
         conn.execute("ALTER TABLE clients DROP COLUMN approved_at")
+    mark_as_version_2(db)
 
     store = Store(db)
 
