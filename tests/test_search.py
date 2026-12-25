@@ -237,7 +237,7 @@ def test_rebuild_sends_only_approved_groups_to_openai(tmp_path):
     service = SearchService(store)
     sent: list[str] = []
 
-    def fake_embed(api_key, texts, config):
+    def fake_embed(api_key, texts, config, **kwargs):
         sent.extend(texts)
         return [[1.0, 0.0] for _ in texts]
 
@@ -297,13 +297,13 @@ def test_failed_rebuild_preserves_previous_generation(tmp_path):
         chunk_overlap=8,
         embedding_dimensions=2,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     first = service.rebuild_index("test-key", config)
     generation = first["active_generation"]
 
     store.save_exchange("public-session", "test", "new failing evidence", "reply")
 
-    def fail_embed(api_key, texts, config):
+    def fail_embed(api_key, texts, config, **kwargs):
         raise RuntimeError("provider unavailable")
 
     service.embed_texts = fail_embed
@@ -326,7 +326,7 @@ def test_index_configuration_changes_mark_generation_stale(tmp_path):
         chunk_overlap=8,
         embedding_dimensions=2,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     service.set_config(config)
     assert service.rebuild_index("test-key", config)["needs_rebuild"] is False
 
@@ -357,7 +357,7 @@ def test_rebuild_embeds_only_new_or_changed_passages(tmp_path):
     )
     sent: list[str] = []
 
-    def fake_embed(api_key, texts, config):
+    def fake_embed(api_key, texts, config, **kwargs):
         sent.extend(texts)
         return [[1.0, 0.0] for _ in texts]
 
@@ -383,10 +383,10 @@ def test_rerank_reads_full_passages_with_titles(tmp_path):
         enabled=True, included_group_ids=("uncategorized",), cohere_rerank_enabled=True,
         chunk_size=64, chunk_overlap=8, embedding_dimensions=2,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     seen: list[str] = []
 
-    def fake_rerank(api_key, query, documents, config):
+    def fake_rerank(api_key, query, documents, config, **kwargs):
         seen.extend(documents)
         return [(index, 0.9) for index in range(len(documents))]
 
@@ -410,7 +410,7 @@ def test_deleting_index_suppresses_automatic_recreation(tmp_path):
         chunk_overlap=8,
         embedding_dimensions=2,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     service.set_config(config)
     service.rebuild_index("test-key", config)
 
@@ -469,10 +469,10 @@ def test_hybrid_search_keeps_unapproved_bm25_results_in_local_lane(tmp_path):
         chunk_overlap=8,
         embedding_dimensions=2,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     reranked_documents: list[str] = []
 
-    def fake_rerank(api_key, query, documents, config):
+    def fake_rerank(api_key, query, documents, config, **kwargs):
         reranked_documents.extend(documents)
         return [(index, 1.0) for index in range(len(documents))]
 
@@ -501,7 +501,7 @@ def test_scheduled_updates_wait_for_their_time_and_the_master_switch(tmp_path):
         enabled=True, included_group_ids=("uncategorized",), chunk_size=64, chunk_overlap=8,
         embedding_dimensions=2, rebuild_message_threshold=1,
     )
-    service.embed_texts = lambda api_key, texts, config: [[1.0, 0.0] for _ in texts]
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
     service.set_config(config)
     started: list[str] = []
     service.start_rebuild = lambda api_key, config=None: started.append("run") or service.index_status(sync=False)
@@ -541,3 +541,131 @@ def test_search_schedule_validation():
         validate_search_schedule({"mode": "hourly"}, current, now=5)
     with pytest.raises(ValueError):
         validate_search_schedule({"enabled": False}, current, now=5)
+
+
+def test_mask_keeps_local_text_but_only_sends_question_to_search_providers(tmp_path, monkeypatch):
+    store = make_store(tmp_path)
+    exchange = store.save_exchange("public-session", "test", "question plum", "hiddenfruit " * 200)
+    service = SearchService(store)
+    config = SearchConfig(
+        enabled=True, included_group_ids=("uncategorized",), cohere_rerank_enabled=True,
+        chunk_size=64, chunk_overlap=8, embedding_dimensions=2,
+    )
+    sent = []
+
+    def post(url, *, headers, json, timeout):
+        import httpx
+
+        if url.endswith("/embeddings"):
+            sent.extend(json["input"])
+            data = {"data": [{"index": i, "embedding": [1.0, 0.0]} for i in range(len(json["input"]))]}
+        else:
+            assert url.endswith("/rerank")
+            sent.extend(json["documents"])
+            data = {"results": [{"index": 0, "relevance_score": 1.0}]}
+        return httpx.Response(200, json=data, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("app.search.httpx.post", post)
+    service.rebuild_index("k", config)
+    assert any("hiddenfruit" in text for text in sent)
+    sent.clear()
+    store.mask_exchange_response(exchange.exchange_id)
+    with service._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM search_vector_chunks").fetchone()[0] == 0
+    assert service.index_status()["dirty_document_count"] == 1
+    assert service.estimate_index(config)["chunk_count"] == 1
+    service.rebuild_index("k", config)
+    assert sent == ["Public board\n\nUser:\nquestion plum"]
+    result = service.search("plum", openai_api_key="k", cohere_api_key="c", config=config)
+    assert result["engine"]["rerank"]
+    assert sent[-1] == "Public board\n\nUser:\nquestion plum"
+    assert all("hiddenfruit" not in text for text in sent)
+    assert "hiddenfruit" in service.basic_search("hiddenfruit")[0]["snippet"]
+    store.unmask_exchange_response(exchange.exchange_id)
+    assert service.index_status()["dirty_document_count"] == 1
+    service.rebuild_index("k", config)
+    assert any("hiddenfruit" in text for text in sent)
+
+
+def test_mask_while_embedding_does_not_restore_stale_vectors(tmp_path):
+    store = make_store(tmp_path)
+    exchange = store.save_exchange("public-session", "test", "question", "secret " * 5000)
+    service = SearchService(store)
+    config = SearchConfig(enabled=True, included_group_ids=("uncategorized",),
+                          chunk_size=64, chunk_overlap=8, embedding_dimensions=2)
+    calls = []
+
+    def embed(api_key, texts, config, **kwargs):
+        calls.append(texts)
+        store.mask_exchange_response(exchange.exchange_id)
+        return [[1.0, 0.0] for _ in texts]
+
+    service.embed_texts = embed
+    result = service.rebuild_index("k", config)
+    assert len(calls) == 1
+    assert "visibility changed" in result["last_error"]
+    assert result["dirty_document_count"] == 1
+    with service._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM search_vector_chunks").fetchone()[0] == 0
+
+
+def test_mask_during_provider_backoff_stops_retry(tmp_path, monkeypatch):
+    import httpx
+
+    store = make_store(tmp_path)
+    exchange = store.save_exchange("public-session", "test", "question", "secret")
+    service = SearchService(store)
+    config = SearchConfig(enabled=True, included_group_ids=("uncategorized",))
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(429)
+
+    monkeypatch.setattr("app.search.httpx.post", post)
+    monkeypatch.setattr("app.search.time.sleep", lambda _: store.mask_exchange_response(exchange.exchange_id))
+    result = service.rebuild_index("k", config)
+    assert len(calls) == 1
+    assert "visibility changed" in result["last_error"]
+
+
+def test_mask_after_vector_selection_protects_reranking(tmp_path, monkeypatch):
+    store = make_store(tmp_path)
+    exchange = store.save_exchange("public-session", "test", "question", "secret")
+    service = SearchService(store)
+    service.sync_documents()
+    config = SearchConfig(enabled=True, included_group_ids=("uncategorized",), cohere_rerank_enabled=True)
+    sent = []
+
+    def candidates(*args):
+        store.mask_exchange_response(exchange.exchange_id)
+        return [{"document_key": f"exchange:{exchange.exchange_id}",
+                 "vector_passage": "secret", "vector_score": 0.9}]
+
+    def rerank(api_key, query, documents, config, **kwargs):
+        sent.extend(documents)
+        return [(0, 0.9)]
+
+    monkeypatch.setattr(service, "_vector_candidates", candidates)
+    monkeypatch.setattr(service, "rerank", rerank)
+    service.hybrid_search("unrelated", openai_api_key="k", cohere_api_key="c", config=config)
+    assert sent == ["Public board\n\nUser:\nquestion"]
+
+
+def test_upgrade_purges_legacy_masked_vectors_even_when_rebuild_suppressed(tmp_path):
+    store = make_store(tmp_path)
+    exchange = store.save_exchange("public-session", "test", "question", "secret")
+    service = SearchService(store)
+    config = SearchConfig(enabled=True, included_group_ids=("uncategorized",), embedding_dimensions=2)
+    service.embed_texts = lambda api_key, texts, config, **kwargs: [[1.0, 0.0] for _ in texts]
+    service.rebuild_index("k", config)
+    with service._connect() as conn:
+        conn.execute("DROP TRIGGER search_exchange_visibility")
+        conn.execute("ALTER TABLE search_source_revision DROP COLUMN mask_revision")
+        conn.execute("UPDATE search_index_state SET auto_rebuild_suppressed=1")
+    store.mask_exchange_response(exchange.exchange_id)
+    upgraded = SearchService(store)
+    with upgraded._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM search_vector_chunks").fetchone()[0] == 0
+    assert upgraded.index_status()["auto_rebuild_suppressed"]
+    assert upgraded.index_status()["dirty_document_count"] == 1

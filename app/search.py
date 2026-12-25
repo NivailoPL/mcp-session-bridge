@@ -455,6 +455,70 @@ class SearchService:
             if "input_hash" not in chunk_columns:
                 conn.execute("ALTER TABLE search_vector_chunks ADD COLUMN input_hash TEXT")
 
+            self._install_mask_guard(conn)
+
+    @staticmethod
+    def _install_mask_guard(conn: sqlite3.Connection) -> None:
+        # Keep the owner's FTS content intact. Existing vector generations may
+        # already contain raw answers, even with automatic rebuilds disabled.
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(search_source_revision)")}
+        if "mask_revision" not in columns:
+            conn.execute("ALTER TABLE search_source_revision ADD COLUMN mask_revision INTEGER NOT NULL DEFAULT 0")
+            conn.execute(
+                """INSERT OR REPLACE INTO search_dirty_documents(document_key,changed_at)
+                   SELECT 'exchange:' || exchange_id, CAST(strftime('%s','now') AS INTEGER) FROM exchanges
+                   WHERE assistant_masked_at IS NOT NULL"""
+            )
+            conn.execute(
+                """DELETE FROM search_vector_chunks WHERE document_key IN
+                   (SELECT 'exchange:' || exchange_id FROM exchanges WHERE assistant_masked_at IS NOT NULL)"""
+            )
+        # Invalidate inside the mask transaction, including any staging generation.
+        conn.execute(
+            """CREATE TRIGGER IF NOT EXISTS search_exchange_visibility
+               AFTER UPDATE OF assistant_masked_at ON exchanges
+               WHEN OLD.assistant_masked_at IS NOT NEW.assistant_masked_at BEGIN
+                 UPDATE search_source_revision SET mask_revision=mask_revision+1 WHERE singleton=1;
+                 DELETE FROM search_vector_chunks WHERE document_key='exchange:' || NEW.exchange_id;
+                 INSERT OR REPLACE INTO search_dirty_documents(document_key,changed_at)
+                   VALUES ('exchange:' || NEW.exchange_id, CAST(strftime('%s','now') AS INTEGER));
+               END"""
+        )
+
+    @staticmethod
+    def _mask_revision(conn: sqlite3.Connection) -> int:
+        return conn.execute("SELECT mask_revision FROM search_source_revision WHERE singleton=1").fetchone()[0]
+
+    def _check_visibility(self, conn: sqlite3.Connection, revision: int) -> None:
+        if self._mask_revision(conn) != revision:
+            raise InterruptedError("Response visibility changed. Retry with the current masks.")
+
+    @staticmethod
+    def _external_documents(conn: sqlite3.Connection, config: SearchConfig,
+                            keys: Sequence[str] | None = None) -> list[sqlite3.Row]:
+        """One external projection for estimates, embeddings and reranking."""
+        key_filter = ""
+        if keys is not None:
+            if not keys:
+                return []
+            key_filter = f"AND d.document_key IN ({','.join('?' for _ in keys)})"
+        kinds = config.source_kinds()
+        groups = config.included_group_ids
+        return conn.execute(
+            f"""SELECT d.document_key, d.title, e.assistant_masked_at IS NOT NULL AS masked,
+                       CASE WHEN e.assistant_masked_at IS NOT NULL THEN 'User:' || char(10) || e.user_message
+                            ELSE d.content END AS content
+                FROM search_documents d LEFT JOIN exchanges e
+                  ON d.source_kind='conversation' AND e.exchange_id=d.source_id
+                WHERE d.group_id IN ({','.join('?' for _ in groups)})
+                  AND d.source_kind IN ({','.join('?' for _ in kinds)})
+                  AND (d.source_kind!='conversation' OR (e.exchange_id IS NOT NULL AND e.deleted_at IS NULL))
+                  {key_filter}
+                ORDER BY d.document_id""",
+            [*groups, *kinds, *(keys or ())],
+        ).fetchall()
+
     def get_config(self) -> SearchConfig:
         raw = self.store.get_app_setting(SEARCH_CONFIG_SETTING)
         if not raw:
@@ -608,16 +672,8 @@ class SearchService:
         self.sync_documents()
         documents: list[sqlite3.Row] = []
         if config.included_group_ids:
-            source_kinds = config.source_kinds()
-            group_marks = ",".join("?" for _ in config.included_group_ids)
-            kind_marks = ",".join("?" for _ in source_kinds)
             with self._connect() as conn:
-                documents = conn.execute(
-                    f"""SELECT title,content FROM search_documents
-                        WHERE group_id IN ({group_marks}) AND source_kind IN ({kind_marks})
-                        ORDER BY document_id""",
-                    [*config.included_group_ids, *source_kinds],
-                ).fetchall()
+                documents = self._external_documents(conn, config)
         existing: set[str] = set()
         with self._connect() as conn:
             state = conn.execute(
@@ -805,10 +861,14 @@ class SearchService:
         conn.enable_load_extension(False)
         return conn
 
-    @staticmethod
-    def _provider_post(url: str, *, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
+    def _provider_post(self, url: str, *, headers: dict[str, str], payload: dict[str, Any],
+                       mask_revision: int | None) -> dict[str, Any]:
         last_error: Exception | None = None
         for attempt in range(3):
+            # A mask can change during backoff. Never retry a stale payload.
+            if mask_revision is not None:
+                with self._connect() as conn:
+                    self._check_visibility(conn, mask_revision)
             try:
                 response = httpx.post(url, headers=headers, json=payload, timeout=60)
                 if response.status_code not in {429, 500, 502, 503, 504}:
@@ -825,7 +885,8 @@ class SearchService:
             raise RuntimeError(f"Provider request failed: {last_error}") from last_error
         raise RuntimeError(f"Provider request failed with HTTP {response.status_code}: {response.text[:300]}")
 
-    def embed_texts(self, api_key: str, texts: Sequence[str], config: SearchConfig) -> list[list[float]]:
+    def embed_texts(self, api_key: str, texts: Sequence[str], config: SearchConfig,
+                    *, mask_revision: int | None = None) -> list[list[float]]:
         if not api_key.strip():
             raise ValueError("OpenAI API key is not configured")
         payload: dict[str, Any] = {"model": config.embedding_model, "input": list(texts)}
@@ -834,7 +895,7 @@ class SearchService:
         data = self._provider_post(
             "https://api.openai.com/v1/embeddings",
             headers={"authorization": f"Bearer {api_key}", "content-type": "application/json"},
-            payload=payload,
+            payload=payload, mask_revision=mask_revision,
         )
         ordered = sorted(data.get("data", []), key=lambda item: item.get("index", 0))
         if len(ordered) != len(texts):
@@ -845,11 +906,12 @@ class SearchService:
         return embeddings
 
     def rerank(self, api_key: str, query: str, documents: Sequence[str],
-               config: SearchConfig) -> list[tuple[int, float]]:
+               config: SearchConfig, *, mask_revision: int) -> list[tuple[int, float]]:
         if not api_key.strip():
             raise ValueError("Cohere API key is not configured")
         data = self._provider_post(
             "https://api.cohere.com/v2/rerank",
+            mask_revision=mask_revision,
             headers={"authorization": f"Bearer {api_key}", "content-type": "application/json"},
             payload={
                 "model": config.cohere_model,
@@ -886,6 +948,8 @@ class SearchService:
             self.sync_documents()
             cancelled_before_start = False
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                mask_revision = self._mask_revision(conn)
                 state = conn.execute("SELECT * FROM search_index_state WHERE singleton=1").fetchone()
                 if state["status"] == "building" or (
                     state["status"] == "queued" and not queued_build
@@ -903,17 +967,7 @@ class SearchService:
                 if cancelled_before_start:
                     documents = []
                 else:
-                    source_kinds = config.source_kinds()
-                    if not source_kinds:
-                        raise ValueError("Select at least one source type")
-                    group_marks = ",".join("?" for _ in config.included_group_ids)
-                    kind_marks = ",".join("?" for _ in source_kinds)
-                    documents = conn.execute(
-                        f"""SELECT * FROM search_documents
-                            WHERE group_id IN ({group_marks}) AND source_kind IN ({kind_marks})
-                            ORDER BY document_id""",
-                        [*config.included_group_ids, *source_kinds],
-                    ).fetchall()
+                    documents = self._external_documents(conn, config)
                     conn.execute(
                         """UPDATE search_index_state SET status='building',queued_at=?,started_at=?,
                             completed_at=NULL,last_error=NULL,cancel_requested=0,processed_count=0,
@@ -948,6 +1002,8 @@ class SearchService:
                         if row["input_hash"] in wanted:
                             reusable[row["input_hash"]] = row["embedding"]
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                self._check_visibility(conn, mask_revision)
                 conn.execute("DELETE FROM search_vector_chunks WHERE generation=?", (generation,))
                 conn.executemany(
                     """INSERT INTO search_vector_chunks(
@@ -975,19 +1031,24 @@ class SearchService:
             embedded_count = 0
             for start in range(0, len(pending), 64):
                 with self._connect() as conn:
+                    self._check_visibility(conn, mask_revision)
                     cancelled = conn.execute(
                         "SELECT cancel_requested FROM search_index_state WHERE singleton=1"
                     ).fetchone()[0]
                 if cancelled:
                     raise InterruptedError("Vector index build was stopped")
                 batch = pending[start:start + 64]
-                embeddings = self.embed_texts(openai_api_key, [item[3] for item in batch], config)
+                embeddings = self.embed_texts(
+                    openai_api_key, [item[3] for item in batch], config, mask_revision=mask_revision
+                )
                 embedded_count += len(batch)
                 for item in batch:
                     pending_by_document[item[0]] -= 1
                     if not pending_by_document[item[0]]:
                         processed_documents.add(item[0])
                 with self._connect() as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    self._check_visibility(conn, mask_revision)
                     conn.executemany(
                         """INSERT INTO search_vector_chunks(
                             generation,document_key,chunk_index,content,token_count,embedding,input_hash
@@ -1004,6 +1065,7 @@ class SearchService:
                     )
             with self._connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
+                self._check_visibility(conn, mask_revision)
                 previous = conn.execute(
                     "SELECT active_generation FROM search_index_state WHERE singleton=1"
                 ).fetchone()[0]
@@ -1238,6 +1300,26 @@ class SearchService:
             "engine": {"semantic": False, "rerank": False, "match": match, "semantic_note": reason},
         }
 
+    def _rerank_inputs(self, selection: Sequence[dict[str, Any]], query: str,
+                       config: SearchConfig) -> tuple[int, list[str]]:
+        # A local hit may contain the original, or a vector passage selected
+        # before the owner masked it. Only use the live question in either case.
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            revision = self._mask_revision(conn)
+            keys = [item["document_key"] for item in selection]
+            current = {row["document_key"]: row for row in self._external_documents(conn, config, keys)}
+        inputs = []
+        for item in selection:
+            document = current.get(item["document_key"])
+            if document is None:
+                raise InterruptedError("Search scope changed. Retry with the current documents.")
+            passage = item["passage"]
+            if document["masked"]:
+                passage = best_passage(document["content"], query, chunk_tokens=config.chunk_size)["passage"]
+            inputs.append(embedding_input(document["title"], passage))
+        return revision, inputs
+
     def hybrid_search(self, query: str, *, openai_api_key: str,
                       cohere_api_key: str = "", config: SearchConfig | None = None
                       ) -> dict[str, Any]:
@@ -1298,10 +1380,8 @@ class SearchService:
                 try:
                     selection = ranked[:config.rerank_candidates]
                     self.attach_passages(selection, query, config)
-                    order = self.rerank(
-                        cohere_api_key, query,
-                        [embedding_input(item["title"], item["passage"]) for item in selection], config,
-                    )
+                    revision, inputs = self._rerank_inputs(selection, query, config)
+                    order = self.rerank(cohere_api_key, query, inputs, config, mask_revision=revision)
                     ranked = [selection[index] for index, _ in order]
                     for item, (_, score) in zip(ranked, order, strict=True):
                         item["rerank_score"] = score

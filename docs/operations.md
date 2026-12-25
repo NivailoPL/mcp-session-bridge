@@ -43,11 +43,29 @@ Install and verify the latest stable release:
 mcp-bridge update
 ```
 
-Restore the release and database from the most recent completed update:
+Restore the release and database from before the most recent completed update or deploy:
 
 ```bash
 mcp-bridge rollback
 ```
+
+Rollback replaces the database as well as the code. Sessions, exchanges, files,
+and settings saved after that update started disappear from Bridge. Before asking
+for confirmation, the command shows the release it returns to, and the path and
+time of the database copy it will restore.
+
+The service is stopped before the current database is copied to
+`/var/backups/mcp-session-bridge/<timestamp>-rollback-safety/bridge.sqlite3`, so
+that copy contains every write Bridge accepted. The path is printed at the end.
+Keep the file if you may need the newer entries.
+
+- If the service cannot be stopped or the copy fails, nothing is replaced and the
+  service is started again on the current database.
+- If a later step fails, the current release and database are restored from the
+  safety copy.
+- If that restore fails too, the error names the safety copy. Run
+  `mcp-bridge service stop`, put the copy back with
+  `mcp-bridge database import --replace <safety copy>`, then start the service.
 
 The authenticated admin page exposes the same summary under **Settings → System**. An amber dot on both **Settings** and **System** means a release is available. Updates remain CLI-only so a browser session cannot perform package, database, service, or rollback operations.
 
@@ -76,7 +94,7 @@ Every command that reports a result accepts `--json` for machine-readable output
 | `installation uninstall` | Remove the installation. See [Uninstalling](#uninstalling). |
 | `deploy` | Deploy the current committed checkout, for development hosts. `--yes` skips the prompt; `--allow-downgrade` permits a non-fast-forward checkout. |
 | `update [--check]` | Install the latest stable release, or only report whether one exists. |
-| `rollback` | Restore the release and database from the most recent completed update. |
+| `rollback` | Restore the release and database from before the most recent completed update or deploy. Newer entries are lost from the live database. |
 
 ## Database
 

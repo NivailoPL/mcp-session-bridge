@@ -13,6 +13,7 @@ import pytest
 from app.storage import SCHEMA_VERSION, Store
 import bridge_cli.release as release_module
 
+from bridge_cli.database import DatabaseManager
 from bridge_cli.files import atomic_write_json
 from bridge_cli.layout import Layout
 from bridge_cli.release import (
@@ -723,3 +724,221 @@ def test_failed_rollback_restores_current_release_and_database(tmp_path: Path) -
     assert layout.current_link.resolve() == layout.release_dir("0.4.1").resolve()
     current = Store(layout.db_path, allow_startup_migrations=False)
     assert current.get_session("after-update") is not None
+
+
+class RollbackRunner(RecordingRunner):
+    """Run a hook before each systemctl action, like a service reacting to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hooks: dict[str, list] = {}
+
+    def run(self, *args: str, check: bool = True):
+        if args[0] == "systemctl" and self.hooks.get(args[1]):
+            self.hooks[args[1]].pop(0)()
+        return super().run(*args, check=check)
+
+    def actions(self) -> list[str]:
+        return [call[1] for call in self.calls if call[0] == "systemctl"]
+
+
+def _raiser(error: BaseException):
+    def fail() -> None:
+        raise error
+
+    return fail
+
+
+def _updated_installation(tmp_path: Path) -> tuple[Layout, RollbackRunner, UpdateManager]:
+    layout = _managed_layout(tmp_path)
+    archive, digest = _release_archive(tmp_path, "0.4.1")
+    info = ReleaseInfo(
+        version="0.4.1",
+        release_url="https://github.test/v0.4.1",
+        asset_url="https://github.test/asset",
+        digest=digest,
+        notes="Changes",
+    )
+    runner = RollbackRunner()
+    manager = UpdateManager(layout, runner, StubClient(info, archive))
+    manager.update(info)
+    _add_session(layout, "after-update")
+    runner.calls.clear()
+    return layout, runner, manager
+
+
+def _add_session(layout: Layout, session_id: str) -> None:
+    Store(layout.db_path, allow_startup_migrations=False).create_session(session_id, session_id)
+
+
+def _has_session(database: Path, session_id: str) -> bool:
+    return Store(database, allow_startup_migrations=False).get_session(session_id) is not None
+
+
+def _safety_dirs(layout: Layout) -> list[Path]:
+    return list(layout.backup_root.glob("*-rollback-safety*"))
+
+
+def test_rollback_safety_copy_contains_writes_made_until_the_service_stopped(
+    tmp_path: Path,
+) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+    runner.hooks["stop"] = [lambda: _add_session(layout, "last-moment")]
+
+    result = manager.rollback()
+
+    safety_backup = Path(result["safety_backup"])
+    receipt = json.loads(layout.operation_file.read_text(encoding="utf-8"))
+    assert receipt["safety_backup"] == str(safety_backup)
+    assert _has_session(safety_backup, "after-update")
+    assert _has_session(safety_backup, "last-moment")
+    assert not _has_session(layout.db_path, "after-update")
+    assert runner.actions() == ["stop", "start", "is-active"]
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
+def test_rollback_copy_failure_resumes_service_without_touching_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+    inode = layout.db_path.stat().st_ino
+
+    def partial_copy(source: Path, destination: Path) -> None:
+        destination.write_bytes(b"partial")
+        raise error
+
+    monkeypatch.setattr(release_module, "sqlite_backup", partial_copy)
+
+    with pytest.raises(RuntimeError, match="Rollback did not start"):
+        manager.rollback()
+
+    assert runner.actions() == ["stop", "start"]
+    assert layout.db_path.stat().st_ino == inode
+    assert _has_session(layout.db_path, "after-update")
+    assert layout.current_link.resolve() == layout.release_dir("0.4.1").resolve()
+    assert _safety_dirs(layout) == []
+
+    monkeypatch.undo()
+    assert manager.rollback()["state"] == "complete"
+
+
+def test_rollback_stop_failure_resumes_service_without_touching_database(tmp_path: Path) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+    runner.hooks["stop"] = [
+        _raiser(subprocess.CalledProcessError(1, "systemctl", stderr="stop timed out"))
+    ]
+    runner.hooks["start"] = [_raiser(OSError("systemctl unavailable"))]
+
+    with pytest.raises(RuntimeError, match="stop timed out.*could not be restarted: systemctl"):
+        manager.rollback()
+
+    assert _has_session(layout.db_path, "after-update")
+    assert layout.current_link.resolve() == layout.release_dir("0.4.1").resolve()
+
+
+def test_rollback_interrupted_after_the_switch_restores_current_database(tmp_path: Path) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+    runner.hooks["start"] = [_raiser(KeyboardInterrupt())]
+
+    with pytest.raises(RuntimeError, match="were restored: KeyboardInterrupt. Safety copy: "):
+        manager.rollback()
+
+    assert runner.actions() == ["stop", "stop", "start"]
+    assert _has_session(layout.db_path, "after-update")
+    assert layout.current_link.resolve() == layout.release_dir("0.4.1").resolve()
+
+
+def test_rollback_reports_safety_copy_when_automatic_restore_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+
+    def fail_restore(backup: Path) -> None:
+        layout.db_path.unlink(missing_ok=True)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(manager, "_restore_database", fail_restore)
+
+    with pytest.raises(RuntimeError, match="automatic restore also failed") as failure:
+        manager.rollback()
+
+    safety_backup = _safety_dirs(layout)[0] / "bridge.sqlite3"
+    assert str(safety_backup) in str(failure.value)
+    assert _has_session(safety_backup, "after-update")
+    # Starting without a database would hide the problem behind an empty Bridge.
+    assert "start" not in runner.actions()
+
+    DatabaseManager(layout, RecordingRunner()).import_replace(safety_backup)
+    assert _has_session(layout.db_path, "after-update")
+
+
+def test_rollback_does_not_replace_database_while_service_cannot_stop(tmp_path: Path) -> None:
+    layout, runner, manager = _updated_installation(tmp_path)
+    runner.hooks["start"] = [_raiser(RuntimeError("start failed"))]
+    runner.hooks["stop"] = [lambda: None, _raiser(RuntimeError("stop failed"))]
+
+    with pytest.raises(RuntimeError, match="start failed.*stop failed") as failure:
+        manager.rollback()
+
+    safety_backup = _safety_dirs(layout)[0] / "bridge.sqlite3"
+    assert str(safety_backup) in str(failure.value)
+    assert _has_session(safety_backup, "after-update")
+
+
+def test_rollback_command_warns_about_data_loss_before_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout, runner, _ = _updated_installation(tmp_path)
+    receipt = json.loads(layout.operation_file.read_text(encoding="utf-8"))
+    shown_before_prompt: list[str] = []
+    answers = ["n", "y"]
+
+    def answer(prompt: str) -> str:
+        shown_before_prompt.append(capsys.readouterr().out)
+        return answers.pop(0)
+
+    monkeypatch.setattr("builtins.input", answer)
+    args = SimpleNamespace(command="rollback")
+
+    assert release_module.run_release_command(args, layout, runner) == 0
+    assert runner.calls == []
+    assert _has_session(layout.db_path, "after-update")
+    warning = shown_before_prompt[0]
+    assert "rollback replaces the database" in warning
+    assert "Everything saved in Bridge after that copy" in warning
+    assert "0.4.1 -> 0.4.0" in warning
+    assert receipt["database_backup"] in warning
+    assert str(layout.backup_root) in warning
+
+    assert release_module.run_release_command(args, layout, runner) == 0
+    assert str(_safety_dirs(layout)[0] / "bridge.sqlite3") in capsys.readouterr().out
+
+
+def test_rollback_command_does_not_ask_when_there_is_nothing_to_roll_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = _managed_layout(tmp_path)
+    monkeypatch.setattr("builtins.input", _raiser(AssertionError("must not prompt")))
+
+    with pytest.raises(RuntimeError, match="No completed update or deploy receipt"):
+        release_module.run_release_command(
+            SimpleNamespace(command="rollback"), layout, RecordingRunner()
+        )
+
+
+def test_rollback_refuses_a_different_target_after_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, runner, _ = _updated_installation(tmp_path)
+
+    def confirm_after_another_deploy(prompt: str) -> str:
+        receipt = json.loads(layout.operation_file.read_text(encoding="utf-8"))
+        receipt["version"] = "0.4.2"
+        atomic_write_json(layout.operation_file, receipt)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", confirm_after_another_deploy)
+    with pytest.raises(RuntimeError, match="Rollback target changed"):
+        release_module.run_release_command(SimpleNamespace(command="rollback"), layout, runner)
+    assert runner.calls == []
+    assert _has_session(layout.db_path, "after-update")

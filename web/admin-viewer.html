@@ -12340,8 +12340,8 @@
       async function maskExchange(exchangeId) {
         const confirmed = await window.adminConfirmation.confirm({
           title: `Mask response in exchange #${exchangeId}?`,
-          message: "Hide this model response from all models retrieving transcript chunks?",
-          detail: "The user message will remain in context. You can restore the response later.",
+          message: "Hide this response from transcript chunks and external search providers?",
+          detail: "The question stays visible. Local search keeps the original. Masking cannot recall data already sent.",
           confirmLabel: "Mask response",
           tone: "warning",
         });
@@ -12352,7 +12352,7 @@
       async function unmaskExchange(exchangeId) {
         const confirmed = await window.adminConfirmation.confirm({
           title: `Restore response in exchange #${exchangeId}?`,
-          message: "Restore this model response to MCP transcript chunks?",
+          message: "Restore this response to transcript chunks and any enabled external search?",
           detail: "The response will become available to all models retrieving this conversation.",
           confirmLabel: "Restore response",
           tone: "warning",
