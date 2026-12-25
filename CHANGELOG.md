@@ -51,6 +51,7 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ### Fixes and Tuning
 
+- A model that reads a long session or context in chunks no longer misses a part when something changes in between, such as a masked answer, an edit or the chunk limit. Bridge now tells it to start again. Refresh the connector and use the updated project prompt to get this; older clients keep working as before, without the protection.
 - Database changes are now numbered, and each one is applied completely or not at all. Bridge checks at startup that no table, column, index or trigger is missing and names what is, instead of failing later. The trial migration before a deploy now also covers the search tables, and `mcp-bridge status` reports a database that does not match this Bridge. The schema version is now 3, so earlier versions no longer open an upgraded database; `mcp-bridge rollback` still restores both together.
 
 ### Removed
